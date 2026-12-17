@@ -9,10 +9,8 @@ import {
 } from '@/services/api';
 import {
   Send, Bot, CheckCircle2, XCircle, RefreshCw, Copy, Check,
-  ExternalLink, Bell, Shield, Sliders, ListFilter, Trash2,
-  AlertTriangle, Radio, Zap, X, Users, Clock, LogOut,
-  ChevronRight, ChevronLeft, Search, Filter, Activity,
-  UserCheck, UserX, AlertCircle, Timer, Lock, Unlock,
+  ExternalLink, Bell, Shield, Sliders, ListFilter, AlertTriangle, Zap, X, Users, Clock, LogOut,
+  ChevronRight, ChevronLeft, Search, UserCheck, UserX, AlertCircle, Timer, Lock
 } from 'lucide-react';
 
 interface TelegramConnectModalProps {
@@ -28,24 +26,18 @@ type Tab = 'CONNECT' | 'ACCOUNTS' | 'WATCHLIST' | 'FILTERS' | 'LOGS';
 type StatusFilter = 'ALL' | 'CONNECTED' | 'DISCONNECTED';
 
 // ─── Code Countdown Timer ───────────────────────────────────────────────────
-function CodeCountdown({ expiresAt }: { expiresAt: string }) {
-  const [remaining, setRemaining] = useState(() => {
-    const diff = new Date(expiresAt).getTime() - Date.now();
-    return Math.max(0, Math.floor(diff / 1000));
-  });
-
+function useClock(interval: number) {
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    if (remaining === 0) return;
-    const id = setInterval(() => {
-      setRemaining(prev => {
-        const next = prev - 1;
-        if (next <= 0) { clearInterval(id); return 0; }
-        return next;
-      });
-    }, 1000);
+    const id = setInterval(() => setNow(Date.now()), interval);
     return () => clearInterval(id);
-  }, [expiresAt]);
+  }, [interval]);
+  return now;
+}
 
+function CodeCountdown({ expiresAt }: { expiresAt: string }) {
+  const now = useClock(1000);
+  const remaining = Math.max(0, Math.ceil((Date.parse(expiresAt) - now) / 1000));
   const mins = Math.floor(remaining / 60);
   const secs = remaining % 60;
   const isExpired = remaining === 0;
@@ -53,14 +45,14 @@ function CodeCountdown({ expiresAt }: { expiresAt: string }) {
 
   if (isExpired) {
     return (
-      <span className="flex items-center gap-1 text-rose-400 font-semibold text-xs">
+      <span className="flex items-center gap-1 text-rose-700 font-semibold text-xs">
         <AlertCircle className="w-3 h-3" /> Code expired — generate a new one
       </span>
     );
   }
 
   return (
-    <span className={`flex items-center gap-1 text-xs font-mono ${isUrgent ? 'text-amber-300 animate-pulse' : 'text-slate-400'}`}>
+    <span className={`flex items-center gap-1 text-xs font-mono ${isUrgent ? 'text-amber-800 animate-pulse' : 'text-slate-600'}`}>
       <Timer className="w-3 h-3" />
       {String(mins).padStart(2, '0')}:{String(secs).padStart(2, '0')} remaining
     </span>
@@ -69,20 +61,11 @@ function CodeCountdown({ expiresAt }: { expiresAt: string }) {
 
 // ─── Session Countdown ──────────────────────────────────────────────────────
 function SessionCountdown({ expiresAt }: { expiresAt?: string }) {
-  const [label, setLabel] = useState('');
-  useEffect(() => {
-    if (!expiresAt) { setLabel(''); return; }
-    const update = () => {
-      const diff = new Date(expiresAt).getTime() - Date.now();
-      if (diff <= 0) { setLabel('Expired'); return; }
-      const h = Math.floor(diff / 3600000);
-      const m = Math.floor((diff % 3600000) / 60000);
-      setLabel(h > 0 ? `${h}h ${m}m` : `${m}m`);
-    };
-    update();
-    const id = setInterval(update, 30000);
-    return () => clearInterval(id);
-  }, [expiresAt]);
+  const now = useClock(30000);
+  if (!expiresAt) return null;
+  const minutes = Math.ceil((Date.parse(expiresAt) - now) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const label = minutes <= 0 ? 'Expired' : hours ? `${hours}h ${minutes % 60}m` : `${minutes}m`;
   return <span>{label}</span>;
 }
 
@@ -106,16 +89,16 @@ function AccountCard({
   const isActive = account.sessionIsActive;
   const isConnected = account.isConnected && account.isAuthorized;
 
-  let statusColor = 'text-slate-400 bg-slate-800 border-slate-700';
+  let statusColor = 'text-slate-600 bg-slate-100 border-slate-300';
   let statusLabel = 'Inactive';
   let StatusIcon = UserX;
 
   if (isActive) {
-    statusColor = 'text-emerald-300 bg-emerald-950/60 border-emerald-700/50';
+    statusColor = 'text-emerald-700 bg-emerald-100 border-emerald-300';
     statusLabel = 'Session Active';
     StatusIcon = UserCheck;
   } else if (isConnected) {
-    statusColor = 'text-amber-300 bg-amber-950/50 border-amber-700/40';
+    statusColor = 'text-amber-800 bg-amber-100 border-amber-300';
     statusLabel = 'Session Expired';
     StatusIcon = Clock;
   }
@@ -125,19 +108,19 @@ function AccountCard({
     : '—';
 
   return (
-    <div className="p-4 rounded-xl bg-[#0c1320] border border-slate-800 hover:border-slate-700 transition-all space-y-3">
+    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 hover:border-slate-300 transition-all space-y-3">
       {/* Header row */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-600/30 to-indigo-700/30 border border-blue-500/20 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-50 to-indigo-50 border border-blue-500/20 flex items-center justify-center shrink-0">
             <span className="text-lg">{account.firstName?.[0] || account.telegramUsername?.[0] || '?'}</span>
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold text-white truncate">{displayName}</p>
+            <p className="text-sm font-bold text-slate-950 truncate">{displayName}</p>
             {handle && handle !== displayName && (
-              <p className="text-xs text-slate-400 truncate">{handle}</p>
+              <p className="text-xs text-slate-600 truncate">{handle}</p>
             )}
-            <p className="text-[11px] text-slate-500 font-mono">
+            <p className="text-[11px] text-slate-600 font-mono">
               TG ID: {account.telegramUserId ?? account.chatId ?? '—'}
             </p>
           </div>
@@ -152,24 +135,24 @@ function AccountCard({
       {/* Details row */}
       <div className="grid grid-cols-2 gap-2 text-[11px]">
         <div className="space-y-0.5">
-          <p className="text-slate-500">Last activity</p>
-          <p className="text-slate-300">{lastActivity}</p>
+          <p className="text-slate-600">Last activity</p>
+          <p className="text-slate-700">{lastActivity}</p>
         </div>
         <div className="space-y-0.5">
-          <p className="text-slate-500">Session expires</p>
-          <p className="text-slate-300">
+          <p className="text-slate-600">Session expires</p>
+          <p className="text-slate-700">
             {account.sessionIsActive && account.sessionExpiresAt
               ? <SessionCountdown expiresAt={account.sessionExpiresAt} />
               : '—'}
           </p>
         </div>
         <div className="space-y-0.5">
-          <p className="text-slate-500">Watching</p>
-          <p className="text-slate-300 truncate">{account.watchlist?.length ? account.watchlist.slice(0, 3).join(', ') + (account.watchlist.length > 3 ? '…' : '') : '—'}</p>
+          <p className="text-slate-600">Watching</p>
+          <p className="text-slate-700 truncate">{account.watchlist?.length ? account.watchlist.slice(0, 3).join(', ') + (account.watchlist.length > 3 ? '…' : '') : '—'}</p>
         </div>
         <div className="space-y-0.5">
-          <p className="text-slate-500">Notifications</p>
-          <p className={account.isMuted ? 'text-rose-400' : 'text-emerald-400'}>
+          <p className="text-slate-600">Notifications</p>
+          <p className={account.isMuted ? 'text-rose-700' : 'text-emerald-700'}>
             {account.isMuted ? '🔕 Muted' : '🔔 Active'}
           </p>
         </div>
@@ -177,7 +160,7 @@ function AccountCard({
 
       {/* Failed auth warning */}
       {account.failedAuthAttempts > 0 && (
-        <div className="flex items-center gap-1.5 text-[11px] text-amber-400">
+        <div className="flex items-center gap-1.5 text-[11px] text-amber-800">
           <AlertTriangle className="w-3 h-3" />
           {account.failedAuthAttempts} failed auth attempt{account.failedAuthAttempts !== 1 ? 's' : ''}
           {account.codeLockedUntil && new Date(account.codeLockedUntil) > new Date() && ' — LOCKED'}
@@ -188,14 +171,14 @@ function AccountCard({
       <div className="flex items-center gap-2 pt-1">
         <button
           onClick={onViewDetails}
-          className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold transition-colors"
+          className="flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold transition-colors"
         >
           <ChevronRight className="w-3.5 h-3.5" /> View Details
         </button>
         {(isConnected || isActive) && (
           <button
             onClick={onDisconnect}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-700/40 text-xs font-semibold transition-colors"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-100 text-rose-700 border border-rose-300 text-xs font-semibold transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" /> Disconnect
           </button>
@@ -223,14 +206,14 @@ function AccountDetailsPanel({
       {/* Back button */}
       <button
         onClick={onBack}
-        className="flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition-colors"
+        className="flex items-center gap-1.5 text-xs text-slate-600 hover:text-slate-950 transition-colors"
       >
         <ChevronLeft className="w-4 h-4" /> Back to Accounts
       </button>
 
       {/* Identity */}
-      <div className="p-4 rounded-xl bg-[#0c1320] border border-slate-800 space-y-3">
-        <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">Telegram Identity</h4>
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Telegram Identity</h4>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           {[
             ['Telegram User ID', details.telegramUserId ?? '—'],
@@ -243,16 +226,16 @@ function AccountDetailsPanel({
             ['Linked Account', details.linkedWebUserId || '—'],
           ].map(([label, value]) => (
             <div key={label as string}>
-              <p className="text-slate-500">{label}</p>
-              <p className="text-slate-200 font-mono text-[11px] break-all">{String(value)}</p>
+              <p className="text-slate-600">{label}</p>
+              <p className="text-slate-800 font-mono text-[11px] break-all">{String(value)}</p>
             </div>
           ))}
         </div>
       </div>
 
       {/* Connection & Session */}
-      <div className="p-4 rounded-xl bg-[#0c1320] border border-slate-800 space-y-3">
-        <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">Connection & Session</h4>
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Connection & Session</h4>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           {[
             ['Connected', details.isConnected ? '✅ Yes' : '❌ No'],
@@ -265,16 +248,16 @@ function AccountDetailsPanel({
             ['Last Interaction', fmt(details.sessionLastActivityAt)],
           ].map(([label, value]) => (
             <div key={label as string}>
-              <p className="text-slate-500">{label}</p>
-              <p className="text-slate-200 text-[11px]">{value as React.ReactNode}</p>
+              <p className="text-slate-600">{label}</p>
+              <p className="text-slate-800 text-[11px]">{value as React.ReactNode}</p>
             </div>
           ))}
         </div>
       </div>
 
       {/* Bot Activity */}
-      <div className="p-4 rounded-xl bg-[#0c1320] border border-slate-800 space-y-3">
-        <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">Bot Activity</h4>
+      <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+        <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Bot Activity</h4>
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
           {[
             ['Alerts Sent', details.totalAlertsSent],
@@ -286,8 +269,8 @@ function AccountDetailsPanel({
             ['Locked Until', details.codeLockedUntil && new Date(details.codeLockedUntil) > new Date() ? fmt(details.codeLockedUntil) : 'Not locked'],
           ].map(([label, value]) => (
             <div key={label as string}>
-              <p className="text-slate-500">{label}</p>
-              <p className="text-slate-200 text-[11px]">{String(value)}</p>
+              <p className="text-slate-600">{label}</p>
+              <p className="text-slate-800 text-[11px]">{String(value)}</p>
             </div>
           ))}
         </div>
@@ -295,18 +278,18 @@ function AccountDetailsPanel({
 
       {/* Verification History */}
       {details.verificationHistory.length > 0 && (
-        <div className="p-4 rounded-xl bg-[#0c1320] border border-slate-800 space-y-2">
-          <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">Verification History (Last {details.verificationHistory.length})</h4>
+        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <h4 className="text-xs font-bold text-slate-700 uppercase tracking-wider">Verification History (Last {details.verificationHistory.length})</h4>
           <div className="space-y-1.5">
             {[...details.verificationHistory].reverse().map((v, i) => (
               <div key={i} className="flex items-center justify-between text-[11px]">
                 <div className="flex items-center gap-2">
                   {v.success
-                    ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                    : <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
-                  <span className="text-slate-400 font-mono">{v.codeHashPrefix}</span>
+                    ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    : <XCircle className="w-3.5 h-3.5 text-rose-700 shrink-0" />}
+                  <span className="text-slate-600 font-mono">{v.codeHashPrefix}</span>
                 </div>
-                <span className="text-slate-500">
+                <span className="text-slate-600">
                   {new Date(v.timestamp).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
                 </span>
               </div>
@@ -319,7 +302,7 @@ function AccountDetailsPanel({
       {(details.isConnected || details.isAuthorized || details.sessionIsActive) && (
         <button
           onClick={onDisconnect}
-          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-700/40 text-sm font-bold transition-colors"
+          className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-100 text-rose-700 border border-rose-300 text-sm font-bold transition-colors"
         >
           <LogOut className="w-4 h-4" /> Disconnect This Account
         </button>
@@ -341,19 +324,19 @@ function DisconnectConfirmDialog({
   isLoading: boolean;
 }) {
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="w-full max-w-sm bg-[#0b101d] border border-rose-500/40 rounded-2xl p-6 shadow-2xl space-y-4">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm">
+      <div className="w-full max-w-sm bg-white border border-rose-500/40 rounded-2xl p-6 shadow-sm space-y-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-full bg-rose-950/60 border border-rose-500/40 flex items-center justify-center shrink-0">
-            <LogOut className="w-5 h-5 text-rose-400" />
+          <div className="w-10 h-10 rounded-full bg-rose-100 border border-rose-500/40 flex items-center justify-center shrink-0">
+            <LogOut className="w-5 h-5 text-rose-700" />
           </div>
           <div>
-            <h3 className="text-white font-bold text-sm">Disconnect Telegram Account?</h3>
-            <p className="text-slate-400 text-xs mt-0.5">{accountName}</p>
+            <h3 className="text-slate-950 font-bold text-sm">Disconnect Telegram Account?</h3>
+            <p className="text-slate-600 text-xs mt-0.5">{accountName}</p>
           </div>
         </div>
 
-        <div className="p-3 rounded-lg bg-rose-950/30 border border-rose-800/40 text-xs text-rose-300 space-y-1">
+        <div className="p-3 rounded-lg bg-rose-50 border border-rose-300 text-xs text-rose-700 space-y-1">
           <p>This will:</p>
           <p>• Revoke the current Telegram bot session</p>
           <p>• Stop all trading signal notifications</p>
@@ -364,14 +347,14 @@ function DisconnectConfirmDialog({
           <button
             onClick={onCancel}
             disabled={isLoading}
-            className="flex-1 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm font-semibold transition-colors"
+            className="flex-1 py-2 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-sm font-semibold transition-colors"
           >
             Cancel
           </button>
           <button
             onClick={onConfirm}
             disabled={isLoading}
-            className="flex-1 py-2 rounded-lg bg-rose-700 hover:bg-rose-600 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
+            className="flex-1 py-2 rounded-lg bg-rose-700 hover:bg-rose-700 text-white text-sm font-bold transition-colors flex items-center justify-center gap-2"
           >
             {isLoading ? <RefreshCw className="w-4 h-4 animate-spin" /> : <LogOut className="w-4 h-4" />}
             {isLoading ? 'Disconnecting…' : 'Disconnect'}
@@ -394,7 +377,6 @@ function AccountsTab() {
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   const loadAccounts = useCallback(async () => {
-    setIsLoading(true);
     try {
       const data = await fetchTelegramAccounts();
       setAccounts(Array.isArray(data) ? data : []);
@@ -406,7 +388,10 @@ function AccountsTab() {
     }
   }, []);
 
-  useEffect(() => { loadAccounts(); }, [loadAccounts]);
+  useEffect(() => {
+    const initial = setTimeout(loadAccounts, 0);
+    return () => clearTimeout(initial);
+  }, [loadAccounts]);
 
   const handleViewDetails = async (account: TelegramAccountSummary) => {
     const id = account.telegramUserId ?? account.chatId ?? account.internalUserId;
@@ -453,10 +438,6 @@ function AccountsTab() {
   });
 
   if (selectedDetails) {
-    const target = disconnectTarget ?? accounts.find(a =>
-      a.telegramUserId === selectedDetails.telegramUserId || a.internalUserId === selectedDetails.internalUserId
-    );
-
     return (
       <>
         <AccountDetailsPanel
@@ -487,13 +468,13 @@ function AccountsTab() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-sm font-bold text-white">Telegram Account Management</h3>
-          <p className="text-xs text-slate-400">{accounts.length} account{accounts.length !== 1 ? 's' : ''} known to the bot</p>
+          <h3 className="text-sm font-bold text-slate-950">Telegram Account Management</h3>
+          <p className="text-xs text-slate-600">{accounts.length} account{accounts.length !== 1 ? 's' : ''} known to the bot</p>
         </div>
         <button
-          onClick={loadAccounts}
+          onClick={() => { setIsLoading(true); void loadAccounts(); }}
           disabled={isLoading}
-          className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+          className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
         >
           <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
         </button>
@@ -502,23 +483,23 @@ function AccountsTab() {
       {/* Search + Filter */}
       <div className="flex gap-2">
         <div className="relative flex-1">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-600" />
           <input
             type="text"
             placeholder="Search by name, @username or Telegram ID…"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full pl-8 pr-3 py-2 rounded-lg bg-[#0c1320] border border-slate-800 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500/60 transition-colors"
+            className="w-full pl-8 pr-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-950 placeholder-slate-600 focus:outline-none focus:border-blue-500/60 transition-colors"
           />
         </div>
 
-        <div className="flex rounded-lg border border-slate-800 overflow-hidden text-xs">
+        <div className="flex rounded-lg border border-slate-200 overflow-hidden text-xs">
           {(['ALL', 'CONNECTED', 'DISCONNECTED'] as StatusFilter[]).map(f => (
             <button
               key={f}
               onClick={() => setStatusFilter(f)}
               className={`px-2.5 py-2 font-semibold transition-colors ${
-                statusFilter === f ? 'bg-blue-600 text-white' : 'bg-[#0c1320] text-slate-400 hover:text-white'
+                statusFilter === f ? 'bg-blue-600 text-white' : 'bg-slate-50 text-slate-600 hover:text-white'
               }`}
             >
               {f === 'ALL' ? 'All' : f === 'CONNECTED' ? '🟢' : '⚫'}
@@ -528,13 +509,13 @@ function AccountsTab() {
       </div>
 
       {/* Account list */}
-      {isLoading ? (
+      {isLoading || isLoadingDetails ? (
         <div className="flex items-center justify-center py-12">
-          <RefreshCw className="w-6 h-6 text-blue-500 animate-spin" />
-          <span className="ml-3 text-slate-400 text-sm">Loading accounts…</span>
+          <RefreshCw className="w-6 h-6 text-blue-700 animate-spin" />
+          <span className="ml-3 text-slate-600 text-sm">Loading accounts…</span>
         </div>
       ) : filtered.length === 0 ? (
-        <div className="p-8 text-center rounded-xl bg-[#0e1628] border border-slate-800 text-slate-400 text-xs space-y-2">
+        <div className="p-8 text-center rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs space-y-2">
           <Users className="w-8 h-8 mx-auto text-slate-600" />
           <p className="font-semibold text-sm">{searchQuery || statusFilter !== 'ALL' ? 'No accounts match your filter' : 'No Telegram accounts yet'}</p>
           <p>Accounts appear here once a Telegram user sends /start to the bot.</p>
@@ -586,14 +567,13 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
   const [testResult, setTestResult] = useState<string | null>(null);
 
   // Alert Logs state
-  const [logs, setLogs] = useState<any[]>([]);
+  const [logs, setLogs] = useState<Awaited<ReturnType<typeof fetchTelegramAlertLogs>>>([]);
 
   // Disconnect confirmation (own account)
   const [showDisconnectConfirm, setShowDisconnectConfirm] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
 
   const loadStatus = async () => {
-    setIsLoading(true);
     try {
       const data = await fetchTelegramStatus();
       setStatus(data);
@@ -615,7 +595,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
 
   useEffect(() => {
     if (!isOpen) return;
-    loadStatus();
+    const initial = setTimeout(loadStatus, 0);
 
     // Auto-poll status every 4s to detect when Telegram user enters code and session becomes active
     const pollId = setInterval(async () => {
@@ -639,7 +619,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
       }
     }, 4000);
 
-    return () => clearInterval(pollId);
+    return () => { clearTimeout(initial); clearInterval(pollId); };
   }, [isOpen]);
 
   const handleGenerateCode = async () => {
@@ -688,7 +668,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
     }
   };
 
-  const handleUpdateFilter = async (key: string, value: any) => {
+  const handleUpdateFilter = async (key: string, value: string | Record<string, boolean>) => {
     if (!status) return;
     try {
       const res = await updateTelegramSettings({ settings: { [key]: value } });
@@ -710,8 +690,8 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
     try {
       const res = await sendTestTelegramAlert();
       setTestResult(res.message);
-    } catch (err: any) {
-      setTestResult(err?.message || 'Failed to send test alert');
+    } catch (err) {
+      setTestResult(err instanceof Error ? err.message : 'Failed to send test alert');
     } finally {
       setIsTesting(false);
     }
@@ -731,55 +711,55 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
   const isCodeExpired = pairingData && new Date(pairingData.expiresAt) < new Date();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-2xl bg-[#0b101d] border border-blue-500/30 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm animate-fadeIn">
+      <div className="w-full max-w-2xl bg-white border border-blue-500/30 rounded-2xl shadow-sm overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 bg-[#0e1628] border-b border-[#1e293b]">
+        <div className="flex items-center justify-between px-6 py-4 bg-slate-50 border-b border-slate-200">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-sky-400 flex items-center justify-center shadow-lg shadow-blue-500/20">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-sky-400 flex items-center justify-center shadow-sm shadow-slate-900/5">
               <Send className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-white flex items-center gap-2">
+              <h2 className="text-base font-bold text-slate-950 flex items-center gap-2">
                 Telegram AI Structural Intelligence Alert Bot
                 {status?.sessionIsActive ? (
-                  <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-950/80 border border-emerald-500/40 px-2 py-0.5 rounded-full">
+                  <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-500/40 px-2 py-0.5 rounded-full">
                     <CheckCircle2 className="w-3 h-3" /> Session Active
                   </span>
                 ) : status?.isConnected ? (
-                  <span className="flex items-center gap-1 text-[11px] font-bold text-amber-400 bg-amber-950/60 border border-amber-500/30 px-2 py-0.5 rounded-full">
+                  <span className="flex items-center gap-1 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-500/30 px-2 py-0.5 rounded-full">
                     <Clock className="w-3 h-3" /> Session Expired
                   </span>
                 ) : (
-                  <span className="text-[11px] font-bold text-slate-400 bg-slate-800 px-2 py-0.5 rounded-full">
+                  <span className="text-[11px] font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded-full">
                     Not Connected
                   </span>
                 )}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-600">
                 Institutional SMC Confluence Alerts delivered directly to your Telegram
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors">
+          <button onClick={onClose} className="p-1.5 rounded-lg text-slate-600 hover:text-slate-950 hover:bg-slate-100 transition-colors">
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center px-6 border-b border-[#1e293b] bg-[#090e1a] gap-2 text-xs overflow-x-auto">
+        <div className="flex items-center px-6 border-b border-slate-200 bg-slate-50 gap-2 text-xs overflow-x-auto">
           {([
             { id: 'CONNECT', label: 'Connection', Icon: Bot },
             { id: 'ACCOUNTS', label: 'Accounts', Icon: Users },
             { id: 'WATCHLIST', label: `Watchlist (${status?.watchlist?.length ?? 0})`, Icon: ListFilter },
             { id: 'FILTERS', label: 'Alert Rules', Icon: Sliders },
             { id: 'LOGS', label: 'Alert Logs', Icon: Bell },
-          ] as { id: Tab; label: string; Icon: any }[]).map(({ id, label, Icon }) => (
+          ] as { id: Tab; label: string; Icon: typeof Send }[]).map(({ id, label, Icon }) => (
             <button
               key={id}
               onClick={() => { setActiveTab(id); if (id === 'LOGS') handleLoadLogs(); }}
               className={`py-3 px-3 font-semibold border-b-2 transition-colors flex items-center gap-1.5 whitespace-nowrap ${
-                activeTab === id ? 'border-blue-500 text-blue-400' : 'border-transparent text-slate-400 hover:text-slate-200'
+                activeTab === id ? 'border-blue-500 text-blue-700' : 'border-transparent text-slate-600 hover:text-slate-800'
               }`}
             >
               <Icon className="w-3.5 h-3.5" /> {label}
@@ -791,24 +771,24 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
         <div className="p-6 overflow-y-auto flex-1 space-y-5">
           {isLoading && activeTab !== 'ACCOUNTS' ? (
             <div className="flex items-center justify-center py-12">
-              <RefreshCw className="w-6 h-6 text-blue-500 animate-spin" />
-              <span className="ml-3 text-slate-400 text-sm">Loading Telegram status…</span>
+              <RefreshCw className="w-6 h-6 text-blue-700 animate-spin" />
+              <span className="ml-3 text-slate-600 text-sm">Loading Telegram status…</span>
             </div>
           ) : activeTab === 'CONNECT' ? (
             <div className="space-y-4">
               {/* State 1: Connected with ACTIVE Session */}
               {status?.sessionIsActive ? (
-                <div className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-3">
+                <div className="p-4 rounded-xl bg-emerald-100 border border-emerald-500/40 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full bg-emerald-500/20 flex items-center justify-center">
-                        <CheckCircle2 className="w-5 h-5 text-emerald-400" />
+                      <div className="w-8 h-8 rounded-full bg-emerald-50 flex items-center justify-center">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-700" />
                       </div>
                       <div>
-                        <strong className="text-white text-sm block">
+                        <strong className="text-slate-950 text-sm block">
                           Linked: {status.telegramUsername ? `@${status.telegramUsername}` : status.firstName || 'Telegram Account'}
                         </strong>
-                        <span className="text-[11px] text-slate-400">
+                        <span className="text-[11px] text-slate-600">
                           Session active · expires in{' '}
                           {status.sessionExpiresAt && <SessionCountdown expiresAt={status.sessionExpiresAt} />}
                         </span>
@@ -816,27 +796,27 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                     </div>
                     <button
                       onClick={() => setShowDisconnectConfirm(true)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-500/40 text-xs font-semibold transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-100 text-rose-700 border border-rose-500/40 text-xs font-semibold transition-colors"
                     >
                       Disconnect
                     </button>
                   </div>
 
                   <div className="pt-2 border-t border-emerald-500/20 flex items-center justify-between text-xs">
-                    <span className="text-slate-300">
+                    <span className="text-slate-700">
                       Notifications: <strong>{status.settings.isMuted ? '🔴 Muted' : '🟢 Active'}</strong>
                     </span>
                     <button
                       onClick={handleSendTest}
                       disabled={isTesting}
-                      className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white font-bold transition-all shadow"
+                      className="px-3 py-1 rounded bg-blue-600 hover:bg-blue-600 text-white font-bold transition-all shadow"
                     >
                       {isTesting ? 'Sending…' : 'Send Test Alert'}
                     </button>
                   </div>
 
                   {testResult && (
-                    <div className="p-2 rounded bg-black/40 border border-slate-700 text-xs font-mono text-emerald-300">
+                    <div className="p-2 rounded bg-slate-100 border border-slate-300 text-xs font-mono text-emerald-700">
                       {testResult}
                     </div>
                   )}
@@ -845,24 +825,24 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
 
               {/* State 2: Connected but Session EXPIRED */}
               {status?.isConnected && !status?.sessionIsActive ? (
-                <div className="p-4 rounded-xl bg-amber-950/40 border border-amber-500/40 space-y-3">
+                <div className="p-4 rounded-xl bg-amber-100 border border-amber-500/40 space-y-3">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-full bg-amber-500/20 flex items-center justify-center">
-                        <Clock className="w-5 h-5 text-amber-400" />
+                      <div className="w-8 h-8 rounded-full bg-amber-50 flex items-center justify-center">
+                        <Clock className="w-5 h-5 text-amber-800" />
                       </div>
                       <div>
-                        <strong className="text-white text-sm block">
+                        <strong className="text-slate-950 text-sm block">
                           Session Expired: {status.telegramUsername ? `@${status.telegramUsername}` : status.firstName || 'Telegram Account'}
                         </strong>
-                        <span className="text-[11px] text-amber-300/80">
+                        <span className="text-[11px] text-amber-800/80">
                           Authentication session ended. Re-verification required to resume live alerts.
                         </span>
                       </div>
                     </div>
                     <button
                       onClick={() => setShowDisconnectConfirm(true)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900/80 text-rose-300 border border-rose-500/40 text-xs font-semibold transition-colors"
+                      className="px-3 py-1.5 rounded-lg bg-rose-100 hover:bg-rose-100 text-rose-700 border border-rose-500/40 text-xs font-semibold transition-colors"
                     >
                       Disconnect
                     </button>
@@ -872,25 +852,25 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
 
               {/* State 3: Code Generation / Verification Code Display (Visible when NOT active, or when pairingData is present) */}
               {(!status?.sessionIsActive || pairingData) && (
-                <div className="p-5 rounded-xl bg-[#0e1628] border border-slate-800 space-y-4">
+                <div className="p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4">
                   <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                      <Lock className="w-4 h-4 text-blue-400" />
+                    <h3 className="text-sm font-bold text-slate-950 flex items-center gap-2">
+                      <Lock className="w-4 h-4 text-blue-700" />
                       {status?.isConnected ? 'Re-Authenticate Telegram Session' : 'Connect Your Telegram Account'}
                     </h3>
-                    <p className="text-xs text-slate-400">
+                    <p className="text-xs text-slate-600">
                       Generate a single-use 6-digit code below. Open the bot in Telegram and send the code to authenticate.
                     </p>
                   </div>
 
                   {pairingData ? (
-                    <div className={`p-4 rounded-xl border space-y-3 ${isCodeExpired ? 'bg-rose-950/20 border-rose-700/40' : 'bg-black/50 border-blue-500/50'}`}>
+                    <div className={`p-4 rounded-xl border space-y-3 ${isCodeExpired ? 'bg-rose-50 border-rose-300' : 'bg-slate-100 border-blue-500/50'}`}>
                       <div className="text-center space-y-2">
-                        <span className="text-xs text-slate-400">Your Verification Code:</span>
+                        <span className="text-xs text-slate-600">Your Verification Code:</span>
                         <div className={`text-3xl font-mono font-bold tracking-[0.3em] py-3 px-4 rounded-lg border select-all ${
                           isCodeExpired
-                            ? 'text-rose-400 bg-rose-950/30 border-rose-700/40'
-                            : 'text-blue-400 bg-[#070b14] border-blue-500/30'
+                            ? 'text-rose-700 bg-rose-50 border-rose-300'
+                            : 'text-blue-700 bg-slate-50 border-blue-500/30'
                         }`}>
                           {pairingData.code}
                         </div>
@@ -898,9 +878,9 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                           <CodeCountdown expiresAt={pairingData.expiresAt} />
                           <button
                             onClick={handleCopyCode}
-                            className="flex items-center gap-1 text-xs text-slate-400 hover:text-white transition-colors"
+                            className="flex items-center gap-1 text-xs text-slate-600 hover:text-slate-950 transition-colors"
                           >
-                            {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                            {copied ? <Check className="w-3 h-3 text-emerald-700" /> : <Copy className="w-3 h-3" />}
                             {copied ? 'Copied!' : 'Copy'}
                           </button>
                         </div>
@@ -911,7 +891,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                           <button
                             onClick={handleGenerateCode}
                             disabled={isGenerating}
-                            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition-all"
+                            className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-600 text-white font-bold text-xs transition-all"
                           >
                             {isGenerating ? 'Generating…' : 'Generate New Code'}
                           </button>
@@ -922,7 +902,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                             href={pairingData.directLink}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs shadow-lg transition-all"
+                            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-600 text-white font-bold text-xs shadow-sm transition-all"
                           >
                             <Send className="w-3.5 h-3.5" />
                             Open Bot in Telegram (/start)
@@ -932,7 +912,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                       )}
 
                       {!isCodeExpired && (
-                        <p className="text-[11px] text-slate-400 text-center">
+                        <p className="text-[11px] text-slate-600 text-center">
                           Or open Telegram, find <b>@{pairingData.botUsername}</b>, send <code>/start</code> and type this 6-digit code.
                         </p>
                       )}
@@ -942,7 +922,7 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                       <button
                         onClick={handleGenerateCode}
                         disabled={isGenerating}
-                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs shadow-lg shadow-blue-500/20 transition-all"
+                        className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-600 hover:to-indigo-500 text-white font-bold text-xs shadow-sm shadow-slate-900/5 transition-all"
                       >
                         {isGenerating ? 'Generating…' : (status?.isConnected ? 'Generate Re-Authentication Code' : 'Generate Telegram Verification Code')}
                       </button>
@@ -953,19 +933,19 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
 
               {/* Feature Highlights */}
               <div className="grid grid-cols-2 gap-3 text-xs">
-                <div className="p-3 rounded-xl bg-[#0e1628] border border-slate-800 space-y-1">
-                  <strong className="text-blue-300 block flex items-center gap-1">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <strong className="text-blue-700 block flex items-center gap-1">
                     <Shield className="w-3.5 h-3.5" /> Session-Based Auth
                   </strong>
-                  <p className="text-slate-400 text-[11px]">
+                  <p className="text-slate-600 text-[11px]">
                     Authentication requires a fresh code on every /start. No permanent auto-access. Sessions expire after 24h.
                   </p>
                 </div>
-                <div className="p-3 rounded-xl bg-[#0e1628] border border-slate-800 space-y-1">
-                  <strong className="text-emerald-300 block flex items-center gap-1">
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+                  <strong className="text-emerald-700 block flex items-center gap-1">
                     <Zap className="w-3.5 h-3.5" /> Full Lifecycle Tracking
                   </strong>
-                  <p className="text-slate-400 text-[11px]">
+                  <p className="text-slate-600 text-[11px]">
                     Continuous notifications for Entry Approaching, Triggered, TP1, TP2, SL, and Invalidation — authenticated accounts only.
                   </p>
                 </div>
@@ -976,8 +956,8 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
           ) : activeTab === 'WATCHLIST' ? (
             <div className="space-y-4">
               <div>
-                <h3 className="text-sm font-bold text-white">Monitored Instruments Watchlist</h3>
-                <p className="text-xs text-slate-400">
+                <h3 className="text-sm font-bold text-slate-950">Monitored Instruments Watchlist</h3>
+                <p className="text-xs text-slate-600">
                   Select which pairs the background scanner should evaluate for your alerts.
                 </p>
               </div>
@@ -989,11 +969,11 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                       key={sym}
                       onClick={() => handleToggleWatchlist(sym)}
                       className={`p-3 rounded-xl border text-xs font-bold flex items-center justify-between transition-all ${
-                        isChecked ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm' : 'bg-[#0e1628] border-slate-800 text-slate-400 hover:text-white'
+                        isChecked ? 'bg-blue-50 border-blue-500 text-slate-950 shadow-sm' : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-950'
                       }`}
                     >
                       <span>{sym}</span>
-                      {isChecked ? <CheckCircle2 className="w-4 h-4 text-blue-400" /> : <div className="w-4 h-4 rounded-full border border-slate-700" />}
+                      {isChecked ? <CheckCircle2 className="w-4 h-4 text-blue-700" /> : <div className="w-4 h-4 rounded-full border border-slate-300" />}
                     </button>
                   );
                 })}
@@ -1002,43 +982,43 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
           ) : activeTab === 'FILTERS' ? (
             <div className="space-y-4 text-xs">
               {/* Min Setup Quality */}
-              <div className="p-3.5 rounded-xl bg-[#0e1628] border border-slate-800 space-y-2">
-                <strong className="text-slate-200 block text-sm">Minimum Setup Quality Score</strong>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <strong className="text-slate-800 block text-sm">Minimum Setup Quality Score</strong>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => handleUpdateFilter('minQuality', 'HIGH')}
                     className={`p-2.5 rounded-lg border text-left font-semibold ${
-                      status?.settings.minQuality === 'HIGH' ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-black/30 border-slate-800 text-slate-400'
+                      status?.settings.minQuality === 'HIGH' ? 'bg-blue-50 border-blue-500 text-slate-950' : 'bg-slate-100 border-slate-200 text-slate-600'
                     }`}
                   >
                     🔥 High Quality Only (Grade A/A+ ≥ 75)
-                    <span className="text-[10px] text-slate-400 block font-normal mt-0.5">Fewer, selective institutional setups</span>
+                    <span className="text-[10px] text-slate-600 block font-normal mt-0.5">Fewer, selective institutional setups</span>
                   </button>
                   <button
                     onClick={() => handleUpdateFilter('minQuality', 'HIGH_AND_WATCH')}
                     className={`p-2.5 rounded-lg border text-left font-semibold ${
-                      status?.settings.minQuality === 'HIGH_AND_WATCH' ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-black/30 border-slate-800 text-slate-400'
+                      status?.settings.minQuality === 'HIGH_AND_WATCH' ? 'bg-blue-50 border-blue-500 text-slate-950' : 'bg-slate-100 border-slate-200 text-slate-600'
                     }`}
                   >
                     🟡 High + Watch (Score ≥ 60)
-                    <span className="text-[10px] text-slate-400 block font-normal mt-0.5">Includes developing watchlist scenarios</span>
+                    <span className="text-[10px] text-slate-600 block font-normal mt-0.5">Includes developing watchlist scenarios</span>
                   </button>
                 </div>
               </div>
 
               {/* News Filter */}
-              <div className="p-3.5 rounded-xl bg-[#0e1628] border border-slate-800 space-y-2">
-                <strong className="text-slate-200 block text-sm">High-Impact News Policy</strong>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <strong className="text-slate-800 block text-sm">High-Impact News Policy</strong>
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => handleUpdateFilter('newsFilter', 'BLOCK_HIGH')}
-                    className={`p-2 rounded-lg border text-left font-semibold ${status?.settings.newsFilter === 'BLOCK_HIGH' ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-black/30 border-slate-800 text-slate-400'}`}
+                    className={`p-2 rounded-lg border text-left font-semibold ${status?.settings.newsFilter === 'BLOCK_HIGH' ? 'bg-blue-50 border-blue-500 text-slate-950' : 'bg-slate-100 border-slate-200 text-slate-600'}`}
                   >
                     🛡️ Block Alerts During High-Impact News
                   </button>
                   <button
                     onClick={() => handleUpdateFilter('newsFilter', 'WARN_ONLY')}
-                    className={`p-2 rounded-lg border text-left font-semibold ${status?.settings.newsFilter === 'WARN_ONLY' ? 'bg-blue-600/20 border-blue-500 text-white' : 'bg-black/30 border-slate-800 text-slate-400'}`}
+                    className={`p-2 rounded-lg border text-left font-semibold ${status?.settings.newsFilter === 'WARN_ONLY' ? 'bg-blue-50 border-blue-500 text-slate-950' : 'bg-slate-100 border-slate-200 text-slate-600'}`}
                   >
                     ⚠️ Send With Risk Warning Banner
                   </button>
@@ -1046,8 +1026,8 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
               </div>
 
               {/* Lifecycle Alert Toggles */}
-              <div className="p-3.5 rounded-xl bg-[#0e1628] border border-slate-800 space-y-2">
-                <strong className="text-slate-200 block text-sm">Lifecycle Notification Events</strong>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <strong className="text-slate-800 block text-sm">Lifecycle Notification Events</strong>
                 <div className="grid grid-cols-2 gap-2">
                   {[
                     { key: 'newSetup', label: '🔥 New Grade A Setup Detected' },
@@ -1063,11 +1043,11 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
                         key={item.key}
                         onClick={() => handleToggleAlertType(item.key)}
                         className={`p-2 rounded-lg border text-left flex items-center justify-between ${
-                          isChecked ? 'bg-emerald-950/30 border-emerald-500/40 text-emerald-300' : 'bg-black/30 border-slate-800 text-slate-500'
+                          isChecked ? 'bg-emerald-50 border-emerald-500/40 text-emerald-700' : 'bg-slate-100 border-slate-200 text-slate-600'
                         }`}
                       >
                         <span className="font-semibold text-xs">{item.label}</span>
-                        {isChecked ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> : <div className="w-3.5 h-3.5 rounded border border-slate-700" />}
+                        {isChecked ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" /> : <div className="w-3.5 h-3.5 rounded border border-slate-300" />}
                       </button>
                     );
                   })}
@@ -1077,35 +1057,35 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
           ) : (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">Telegram Notification Delivery Audit Logs</h3>
+                <h3 className="text-sm font-bold text-slate-950">Telegram Notification Delivery Audit Logs</h3>
                 <button
                   onClick={handleLoadLogs}
-                  className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs flex items-center gap-1"
+                  className="p-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" /> Refresh
                 </button>
               </div>
 
               {logs.length === 0 ? (
-                <div className="p-8 text-center rounded-xl bg-[#0e1628] border border-slate-800 text-slate-400 text-xs">
+                <div className="p-8 text-center rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-xs">
                   No alert logs recorded yet. Once high-confluence setups are detected, delivery audit records will appear here.
                 </div>
               ) : (
                 <div className="space-y-2">
                   {logs.map((l, i) => (
-                    <div key={i} className="p-2.5 rounded-lg bg-[#0e1628] border border-slate-800 flex items-center justify-between text-xs">
+                    <div key={i} className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between text-xs">
                       <div>
-                        <span className="font-bold text-white mr-2">{l.symbol}</span>
-                        <span className="text-blue-300 font-mono text-[11px] mr-2">[{l.alertType}]</span>
-                        <span className="text-slate-400 text-[11px]">{l.message}</span>
+                        <span className="font-bold text-slate-950 mr-2">{l.symbol}</span>
+                        <span className="text-blue-700 font-mono text-[11px] mr-2">[{l.alertType}]</span>
+                        <span className="text-slate-600 text-[11px]">{l.message}</span>
                       </div>
                       <div className="text-right shrink-0 ml-3">
                         <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                          l.deliveryStatus === 'SENT' ? 'bg-emerald-950 text-emerald-300 border border-emerald-800' : 'bg-rose-950 text-rose-300 border border-rose-800'
+                          l.deliveryStatus === 'SENT' ? 'bg-emerald-50 text-emerald-700 border border-emerald-300' : 'bg-rose-50 text-rose-700 border border-rose-300'
                         }`}>
                           {l.deliveryStatus}
                         </span>
-                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                        <span className="text-[10px] text-slate-600 block mt-0.5">
                           {new Date(l.sentAt).toLocaleTimeString()}
                         </span>
                       </div>
@@ -1118,11 +1098,11 @@ export function TelegramConnectModal({ isOpen, onClose }: TelegramConnectModalPr
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 bg-[#0e1628] border-t border-[#1e293b] flex items-center justify-between text-xs text-slate-400">
+        <div className="px-6 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
           <span>Backend Bot: <strong>@{status?.botUsername || 'Not configured'}</strong></span>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold transition-colors"
+            className="px-4 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-950 font-semibold transition-colors"
           >
             Close
           </button>

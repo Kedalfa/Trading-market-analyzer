@@ -112,7 +112,7 @@ export function isSetupStillStructurallyValid(
     ? analysis.expiresAt.getTime()
     : (analysis.savedAt.getTime() + maxValidityMs);
 
-  if (evaluationTime.getTime() > expirationTime) {
+  if (evaluationTime.getTime() >= expirationTime) {
     return {
       isValid: false,
       invalidationReason: `SETUP_EXPIRED: Timeframe validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry fill`,
@@ -179,7 +179,7 @@ export async function evaluateSingleAnalysis(analysis: IAnalysis, isRecoveryPass
     ]);
 
     latestCandles = data?.candles || null;
-    quote = authQuote;
+    quote = authQuote?.status === 'LIVE' && authQuote.isRealTime ? authQuote : null;
   } catch (err) {
     console.warn(`[OutcomeMonitor] Feed fetch failed for ${analysis.symbol}:`, err);
   }
@@ -188,7 +188,7 @@ export async function evaluateSingleAnalysis(analysis: IAnalysis, isRecoveryPass
 
   // If market data is unreachable: pause monitoring
   if (!latestCandles || latestCandles.length === 0 || !quote || typeof quote.price !== 'number') {
-    analysis.outcome.monitoringStatus = 'Monitoring Paused — Market Data Feed Offline';
+    analysis.outcome.monitoringStatus = 'Monitoring paused — waiting for a live quote';
     analysis.outcome.lastMonitoredAt = now;
     await analysis.save();
     return;
@@ -227,36 +227,6 @@ export async function evaluateAnalysisOutcome(
   // 2. CHECK EXPIRATION / TIMEFRAME VALIDITY WINDOW
   const maxValidityMs = getTimeframeValidityMs(analysis.timeframe || '15M');
   const expirationThreshold = analysis.expiresAt || new Date(analysis.savedAt.getTime() + maxValidityMs);
-  if (now > expirationThreshold) {
-    analysis.outcome.status = 'INVALIDATED';
-    analysis.outcome.invalidatedReason = `SETUP_EXPIRED: Timeframe validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry fill`;
-    analysis.outcome.resolvedAt = now;
-    analysis.outcome.completedAt = now;
-    analysis.outcome.observedPrice = currentPrice;
-    analysis.outcome.triggerPrice = currentPrice;
-    analysis.outcome.triggerReason = 'Setup expired after timeframe validity window without reaching entry';
-    analysis.outcome.monitoringStatus = 'Resolved: Setup Expired (Invalidated)';
-    analysis.outcome.auditTrail.push({
-      previousStatus: currentStatus,
-      newStatus: 'INVALIDATED',
-      timestamp: now,
-      triggerReason: `Timeframe validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry fill (SETUP_EXPIRED)`,
-      observedPrice: currentPrice,
-    });
-    await analysis.save();
-
-    await telegramAlertDispatcher.dispatchLifecycleAlert(
-      analysis.analysisId,
-      analysis.symbol,
-      'INVALIDATED',
-      'SETUP EXPIRED',
-      `Structural validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry was reached.`,
-      currentPrice,
-      analysis
-    );
-    return;
-  }
-
   // 3. DETERMINE HISTORICAL REPLAY WINDOW
   const savedTsSeconds = Math.floor(analysis.savedAt.getTime() / 1000);
   const replayStartSeconds = analysis.outcome.lastProcessedBarTimestamp
@@ -284,6 +254,7 @@ export async function evaluateAnalysisOutcome(
 
     // ── PHASE 1: PRE-ENTRY REPLAY (Waiting for Entry) ───────────────────────
     if (!entryReached) {
+      if (candleTime >= expirationThreshold) break;
       const candleInvalidated = isBull ? (c.low <= invalidation || c.close <= invalidation) : (c.high >= invalidation || c.close >= invalidation);
       const candleTouchedEntry = isBull ? c.low <= entry : c.high >= entry;
 
@@ -352,16 +323,20 @@ export async function evaluateAnalysisOutcome(
       }
 
       // PRIORITY 1: Invalidation occurred BEFORE entry
-      if (candleInvalidated) {
-        const invalidReason = `Structural ${isBull ? 'demand/low' : 'supply/high'} invalidation (${invalidation}) breached before entry reached`;
+      const spent = !candleTouchedEntry && (isBull ? c.high >= target : c.low <= target);
+      if (candleInvalidated || spent) {
+        const trigger = spent ? target : invalidation;
+        const observed = spent ? (isBull ? c.high : c.low) : (isBull ? c.low : c.high);
+        const invalidReason = spent ? `Stale setup: Target reached before entry at ${target}.`
+          : `Structural ${isBull ? 'demand/low' : 'supply/high'} invalidation (${invalidation}) breached before entry reached`;
         analysis.outcome.status = 'INVALIDATED';
         analysis.outcome.isApproachingEntry = false;
         analysis.outcome.entryApproachingNotified = false;
         analysis.outcome.invalidatedReason = invalidReason;
         analysis.outcome.resolvedAt = candleTime;
         analysis.outcome.completedAt = candleTime;
-        analysis.outcome.triggerPrice = invalidation;
-        analysis.outcome.observedPrice = isBull ? c.low : c.high;
+        analysis.outcome.triggerPrice = trigger;
+        analysis.outcome.observedPrice = observed;
         analysis.outcome.lastProcessedBarTimestamp = c.timestamp;
         analysis.outcome.timeToResolutionMinutes = Math.round((candleTime.getTime() - analysis.savedAt.getTime()) / 60000);
         analysis.outcome.triggerReason = invalidReason;
@@ -370,9 +345,9 @@ export async function evaluateAnalysisOutcome(
           previousStatus: currentStatus,
           newStatus: 'INVALIDATED',
           timestamp: candleTime,
-          triggerPrice: invalidation,
+          triggerPrice: trigger,
           triggerReason: invalidReason,
-          observedPrice: isBull ? c.low : c.high,
+          observedPrice: observed,
           marketDataTimestamp: c.timestamp,
         });
         await analysis.save();
@@ -383,7 +358,7 @@ export async function evaluateAnalysisOutcome(
           'INVALIDATED',
           isRecoveryPass ? '[RECOVERED] SETUP INVALIDATED' : 'SETUP INVALIDATED',
           `${invalidReason} at ${candleTime.toUTCString()}.`,
-          isBull ? c.low : c.high,
+          observed,
           analysis
         );
         return;
@@ -579,6 +554,38 @@ export async function evaluateAnalysisOutcome(
   // 5. REAL-TIME TICK EVALUATION (Using Executable Bid/Ask)
   // ──────────────────────────────────────────────────────────────────────────
 
+  // Replay timely fills before expiring a waiting order. An active position
+  // remains monitored until an exit, even after the original entry deadline.
+  if (!entryReached && now >= expirationThreshold) {
+    analysis.outcome.status = 'INVALIDATED';
+    analysis.outcome.invalidatedReason = `SETUP_EXPIRED: Timeframe validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry fill`;
+    analysis.outcome.resolvedAt = now;
+    analysis.outcome.completedAt = now;
+    analysis.outcome.observedPrice = currentPrice;
+    analysis.outcome.triggerPrice = currentPrice;
+    analysis.outcome.triggerReason = 'Setup expired after timeframe validity window without reaching entry';
+    analysis.outcome.monitoringStatus = 'Resolved: Setup Expired (Invalidated)';
+    analysis.outcome.auditTrail.push({
+      previousStatus: currentStatus,
+      newStatus: 'INVALIDATED',
+      timestamp: now,
+      triggerReason: `Timeframe validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry fill (SETUP_EXPIRED)`,
+      observedPrice: currentPrice,
+    });
+    await analysis.save();
+
+    await telegramAlertDispatcher.dispatchLifecycleAlert(
+      analysis.analysisId,
+      analysis.symbol,
+      'INVALIDATED',
+      'SETUP EXPIRED',
+      `Structural validity window (${Math.round(maxValidityMs / 3600000)}h) elapsed before entry was reached.`,
+      currentPrice,
+      analysis
+    );
+    return;
+  }
+
   // ── TICK PRE-ENTRY EVALUATION ───────────────────────────────────────────
   if (!entryReached) {
     const liveInvalidationPrice = isBull ? currentBid : currentAsk;
@@ -588,15 +595,18 @@ export async function evaluateAnalysisOutcome(
     const isLiveEntryReached = isBull ? liveEntryPrice <= entry : liveEntryPrice >= entry;
 
     // RULE 6: Invalidation evaluated FIRST
-    if (isLiveInvalidated) {
-      const invalidReason = `Structural invalidation level (${invalidation}) breached in real-time (${isBull ? 'Bid' : 'Ask'}: ${liveInvalidationPrice}) before entry reached`;
+    const spent = isBull ? currentBid >= target : currentAsk <= target;
+    if (isLiveInvalidated || spent) {
+      const trigger = spent ? target : invalidation;
+      const invalidReason = spent ? `Stale setup: Target reached before entry at ${target}.`
+        : `Structural invalidation level (${invalidation}) breached in real-time (${isBull ? 'Bid' : 'Ask'}: ${liveInvalidationPrice}) before entry reached`;
       analysis.outcome.status = 'INVALIDATED';
       analysis.outcome.isApproachingEntry = false;
       analysis.outcome.entryApproachingNotified = false;
       analysis.outcome.invalidatedReason = invalidReason;
       analysis.outcome.resolvedAt = now;
       analysis.outcome.completedAt = now;
-      analysis.outcome.triggerPrice = invalidation;
+      analysis.outcome.triggerPrice = trigger;
       analysis.outcome.observedPrice = liveInvalidationPrice;
       analysis.outcome.timeToResolutionMinutes = Math.round((now.getTime() - analysis.savedAt.getTime()) / 60000);
       analysis.outcome.triggerReason = invalidReason;
@@ -605,7 +615,7 @@ export async function evaluateAnalysisOutcome(
         previousStatus: currentStatus,
         newStatus: 'INVALIDATED',
         timestamp: now,
-        triggerPrice: invalidation,
+        triggerPrice: trigger,
         triggerReason: invalidReason,
         observedPrice: liveInvalidationPrice,
       });

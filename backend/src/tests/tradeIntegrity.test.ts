@@ -120,7 +120,7 @@ const malformedBearishTP = validateTradeSetup({
 });
 assert(!malformedBearishTP.isValid && malformedBearishTP.rejectionReason?.includes('Take Profit (1.28) >= Entry (1.275)'), 'Bearish setup with TP >= Entry is strictly rejected');
 
-// 4. UNROUNDED RISK-TO-REWARD (R:R >= 1.9R)
+// 4. UNROUNDED RISK-TO-REWARD (R:R >= 2R)
 const lowRR = validateTradeSetup({
   symbol: 'USD/JPY',
   instrumentId: 'USDJPY',
@@ -130,7 +130,7 @@ const lowRR = validateTradeSetup({
   stopLossPrice: 154.00, // 100 pips risk
   targetPrice: 156.89,   // 189 pips reward = 1.89R
 });
-assert(!lowRR.isValid && lowRR.rejectionReason?.includes('below the required minimum of 1.9R'), 'Setup with 1.89R is rejected');
+assert(!lowRR.isValid && lowRR.rejectionReason?.includes('below the required minimum of 2R'), 'Setup with 1.89R is rejected');
 
 const exactThresholdRR = validateTradeSetup({
   symbol: 'USD/JPY',
@@ -141,7 +141,7 @@ const exactThresholdRR = validateTradeSetup({
   stopLossPrice: 154.00, // 100 pips risk
   targetPrice: 156.90,   // 190 pips reward = 1.90R
 });
-assert(exactThresholdRR.isValid && exactThresholdRR.actualRR === 1.9, 'Setup with exact 1.90R is accepted');
+assert(!exactThresholdRR.isValid && exactThresholdRR.actualRR === 1.9, 'Setup with exact 1.90R is rejected');
 
 // 5. PROXIMITY THRESHOLDS ACROSS INSTRUMENTS
 assert(getProximityThreshold('EURUSD', 1.0850) === 0.0005, 'EURUSD proximity threshold is 5 pips (0.0005)');

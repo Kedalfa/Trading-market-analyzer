@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { fetchMarketDataHealth, MarketDataHealthResponse } from '@/services/api';
-import { 
-  Activity, CheckCircle2, Clock, Globe, RefreshCw, 
-  ShieldCheck, Wifi, WifiOff, X, AlertTriangle, Cpu
+import {
+  Activity, Clock, Globe, RefreshCw,
+  ShieldCheck, X
 } from 'lucide-react';
 
 interface MarketDataHealthModalProps {
@@ -19,7 +19,6 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
   const [autoRefresh, setAutoRefresh] = useState(true);
 
   const loadHealth = async () => {
-    setIsLoading(true);
     try {
       const res = await fetchMarketDataHealth();
       setData(res);
@@ -33,39 +32,37 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
 
   useEffect(() => {
     if (!isOpen) return;
-    loadHealth();
-
-    if (!autoRefresh) return;
-    const timer = setInterval(loadHealth, 2000);
-    return () => clearInterval(timer);
+    const initial = setTimeout(loadHealth, 0);
+    const timer = autoRefresh ? setInterval(loadHealth, 2000) : undefined;
+    return () => { clearTimeout(initial); clearInterval(timer); };
   }, [isOpen, autoRefresh]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="flex flex-col w-full max-w-5xl max-h-[90vh] bg-[#0c1222] border border-[#1e293b] rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/35 backdrop-blur-sm animate-in fade-in duration-200">
+      <div className="flex flex-col w-full max-w-5xl max-h-[90vh] bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         {/* Modal Header */}
-        <div className="flex items-center justify-between p-5 border-b border-[#1e293b] bg-[#0f172a]/70">
+        <div className="flex items-center justify-between p-5 border-b border-slate-200 bg-white/70">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/30">
-              <Activity className="w-5 h-5 text-blue-400 animate-pulse" />
+            <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-500/30">
+              <Activity className="w-5 h-5 text-blue-700 animate-pulse" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white tracking-wide">
+                <h2 className="text-base font-bold text-slate-950 tracking-wide">
                   Live Market Data Health & Feeds Matrix
                 </h2>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider border ${
                   data?.systemStatus === 'HEALTHY'
-                    ? 'bg-emerald-950 text-emerald-300 border-emerald-500/40'
-                    : 'bg-amber-950 text-amber-300 border-amber-500/40'
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-500/40'
+                    : 'bg-amber-50 text-amber-800 border-amber-500/40'
                 }`}>
                   {data?.systemStatus || 'CONNECTING'}
                 </span>
               </div>
-              <p className="text-xs text-slate-400 mt-0.5">
-                Real-time telemetry from Exness Broker (MT5) & institutional market data gateway
+              <p className="text-xs text-slate-600 mt-0.5">
+                Quote sources, provider timestamps and market availability
               </p>
             </div>
           </div>
@@ -75,17 +72,17 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
               onClick={() => setAutoRefresh(prev => !prev)}
               className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all ${
                 autoRefresh
-                  ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
-                  : 'bg-slate-800 text-slate-400 border-slate-700'
+                  ? 'bg-emerald-100 text-emerald-700 border-emerald-500/40'
+                  : 'bg-slate-100 text-slate-600 border-slate-300'
               }`}
             >
               {autoRefresh ? '● Auto (2s)' : 'Paused'}
             </button>
 
             <button
-              onClick={loadHealth}
+              onClick={() => { setIsLoading(true); void loadHealth(); }}
               disabled={isLoading}
-              className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-600 text-white transition-all disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
               Refresh
@@ -93,7 +90,7 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
 
             <button
               onClick={onClose}
-              className="p-1.5 text-slate-400 hover:text-white rounded-lg hover:bg-slate-800 transition-all"
+              className="p-1.5 text-slate-600 hover:text-slate-950 rounded-lg hover:bg-slate-100 transition-all"
             >
               <X className="w-5 h-5" />
             </button>
@@ -102,10 +99,10 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
 
         {/* Modal Body: Table Matrix */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
-          <div className="overflow-x-auto rounded-xl border border-[#1e293b] bg-[#080d19]">
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
-                <tr className="border-b border-[#1e293b] bg-[#0e1628] text-slate-400 text-[11px] uppercase tracking-wider">
+                <tr className="border-b border-slate-200 bg-slate-50 text-slate-600 text-[11px] uppercase tracking-wider">
                   <th className="py-3 px-4 font-semibold">Instrument</th>
                   <th className="py-3 px-4 font-semibold">Asset Class</th>
                   <th className="py-3 px-4 font-semibold">Feed Source</th>
@@ -125,32 +122,32 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
                   return (
                     <tr
                       key={inst.instrumentId}
-                      className="hover:bg-slate-800/40 transition-colors"
+                      className="hover:bg-slate-100 transition-colors"
                     >
                       {/* Instrument Name */}
                       <td className="py-3.5 px-4">
-                        <div className="font-bold text-white font-mono">{inst.symbol}</div>
-                        <div className="text-[10px] text-slate-400">{inst.displayName}</div>
+                        <div className="font-bold text-slate-950 font-mono">{inst.symbol}</div>
+                        <div className="text-[10px] text-slate-600">{inst.displayName}</div>
                       </td>
 
                       {/* Asset Class */}
                       <td className="py-3.5 px-4">
-                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700 capitalize">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-slate-100 text-slate-700 border border-slate-300 capitalize">
                           {inst.assetClass}
                         </span>
                       </td>
 
                       {/* Feed Source */}
                       <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-1.5 text-slate-200 font-medium">
-                          <Globe className="w-3.5 h-3.5 text-yellow-400 shrink-0" />
+                        <div className="flex items-center gap-1.5 text-slate-800 font-medium">
+                          <Globe className="w-3.5 h-3.5 text-yellow-800 shrink-0" />
                           <span className="font-semibold">{inst.provider === 'exness' ? 'Exness (MT5)' : inst.provider}</span>
                         </div>
                       </td>
 
                       {/* Provider Symbol */}
                       <td className="py-3.5 px-4">
-                        <code className="text-blue-300 font-mono text-[11px] bg-blue-950/40 px-1.5 py-0.5 rounded border border-blue-800/40">
+                        <code className="text-blue-700 font-mono text-[11px] bg-blue-100 px-1.5 py-0.5 rounded border border-blue-300">
                           {inst.providerSymbol}
                         </code>
                       </td>
@@ -158,11 +155,11 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
                       {/* Live Price */}
                       <td className="py-3.5 px-4 text-right">
                         {inst.price != null ? (
-                          <span className="font-mono font-extrabold text-sm text-white">
+                          <span className="font-mono font-extrabold text-sm text-slate-950">
                             {inst.price.toFixed(isForex ? 5 : 2)}
                           </span>
                         ) : (
-                          <span className="text-slate-500 italic">—</span>
+                          <span className="text-slate-600 italic">—</span>
                         )}
                       </td>
 
@@ -170,12 +167,12 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
                       <td className="py-3.5 px-4 text-right font-mono text-[11px]">
                         {inst.bid != null && inst.ask != null ? (
                           <div className="space-y-0.5">
-                            <span className="text-emerald-400">{inst.bid.toFixed(isForex ? 5 : 2)}</span>
-                            <span className="text-slate-500 mx-1">/</span>
-                            <span className="text-rose-400">{inst.ask.toFixed(isForex ? 5 : 2)}</span>
+                            <span className="text-emerald-700">{inst.bid.toFixed(isForex ? 5 : 2)}</span>
+                            <span className="text-slate-600 mx-1">/</span>
+                            <span className="text-rose-700">{inst.ask.toFixed(isForex ? 5 : 2)}</span>
                           </div>
                         ) : (
-                          <span className="text-slate-500 italic">Mid/Last</span>
+                          <span className="text-slate-600 italic">Mid/Last</span>
                         )}
                       </td>
 
@@ -184,24 +181,24 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
                         {inst.dataAgeMs != null ? (
                           <span className={`text-[11px] font-bold ${
                             inst.dataAgeMs < 2000
-                              ? 'text-emerald-400'
+                              ? 'text-emerald-700'
                               : inst.dataAgeMs < 10000
-                              ? 'text-blue-400'
-                              : 'text-amber-400'
+                              ? 'text-blue-700'
+                              : 'text-amber-800'
                           }`}>
                             {inst.dataAgeMs < 1000
                               ? `${inst.dataAgeMs}ms`
                               : `${(inst.dataAgeMs / 1000).toFixed(1)}s`}
                           </span>
                         ) : (
-                          <span className="text-slate-500">—</span>
+                          <span className="text-slate-600">—</span>
                         )}
                       </td>
 
                       {/* Market Session */}
-                      <td className="py-3.5 px-4 text-slate-300">
+                      <td className="py-3.5 px-4 text-slate-700">
                         <div className="flex items-center gap-1.5">
-                          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                          <Clock className="w-3 h-3 text-slate-600 shrink-0" />
                           <span className="text-[11px]">{inst.session}</span>
                         </div>
                       </td>
@@ -210,10 +207,10 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
                       <td className="py-3.5 px-4 text-center">
                         <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-extrabold border ${
                           isLive
-                            ? 'bg-emerald-950 text-emerald-300 border-emerald-500/40 shadow-sm shadow-emerald-950'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-500/40 shadow-sm shadow-emerald-950'
                             : isClosed
-                            ? 'bg-slate-800 text-slate-400 border-slate-700'
-                            : 'bg-amber-950 text-amber-300 border-amber-500/40'
+                            ? 'bg-slate-100 text-slate-600 border-slate-300'
+                            : 'bg-amber-50 text-amber-800 border-amber-500/40'
                         }`}>
                           {isLive && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />}
                           {inst.status}
@@ -227,25 +224,25 @@ export function MarketDataHealthModal({ isOpen, onClose }: MarketDataHealthModal
           </div>
 
           {/* Verification Protocol Banner */}
-          <div className="p-4 rounded-xl bg-blue-950/20 border border-blue-500/20 flex items-start gap-3 text-xs">
-            <ShieldCheck className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" />
+          <div className="p-4 rounded-xl bg-blue-50 border border-blue-500/20 flex items-start gap-3 text-xs">
+            <ShieldCheck className="w-5 h-5 text-blue-700 shrink-0 mt-0.5" />
             <div className="space-y-1">
-              <strong className="text-blue-200">Institutional Market Integrity & Spot Gold Verification</strong>
-              <p className="text-slate-300 leading-relaxed">
-                All quotes originate directly from authorized live market endpoints. Spot Gold (<code className="text-blue-300">XAU/USD</code>) is mapped to continuous London vault-backed physical spot bullion (<code className="text-blue-300">PAXGUSDT</code>) with millisecond book depth to prevent Gold Futures (<code className="text-blue-300">GC=F</code>) contract roll divergence.
+              <strong className="text-blue-800">Institutional Market Integrity & Spot Gold Verification</strong>
+              <p className="text-slate-700 leading-relaxed">
+                Deriv supplies forex, spot gold and OTC indices by default. Binance supplies BTC/USDT spot.
               </p>
             </div>
           </div>
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 border-t border-[#1e293b] bg-[#0e1628] flex items-center justify-between text-xs text-slate-400">
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs text-slate-600">
           <div>
-            Last checked: <strong className="text-slate-200 font-mono">{lastRefreshed ? lastRefreshed.toUTCString().slice(17, 25) + ' UTC' : '—'}</strong>
+            Last checked: <strong className="text-slate-800 font-mono">{lastRefreshed ? lastRefreshed.toUTCString().slice(17, 25) + ' UTC' : '—'}</strong>
           </div>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-semibold transition-all"
+            className="px-4 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-950 font-semibold transition-all"
           >
             Close
           </button>

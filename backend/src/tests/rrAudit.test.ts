@@ -119,7 +119,7 @@ console.log('\n── Test 4: Multiple TP levels each have separate R ──');
     assertClose(r, tp.expectedR, 0.001, `${tp.label}: price ${tp.price} → ${tp.expectedR}R`);
   }
 
-  assert(tps.every(t => (t.price - entry) / risk >= 1.9), 'All TP levels produce R:R ≥ 1.9R');
+  assert(tps.every(t => (t.price - entry) / risk >= 2), 'All TP levels produce R:R ≥ 2R');
 }
 
 // ─── TEST 5: Tight SL Rejection ──────────────────────────────────────────────
@@ -146,7 +146,7 @@ console.log('\n── Test 5: Tight SL rejected by minimum structural risk gate 
 }
 
 // ─── TEST 6: Bad R:R Rejection ────────────────────────────────────────────────
-console.log('\n── Test 6: R:R < 1.9 rejected ──');
+console.log('\n── Test 6: R:R < 2 rejected ──');
 {
   // 1:1 EURUSD
   const result1R = validateTradeSetup({
@@ -158,7 +158,7 @@ console.log('\n── Test 6: R:R < 1.9 rejected ──');
   assert(!result1R.isValid, '1:1 EURUSD setup rejected');
   assertClose(result1R.actualRR, 1.0, 0.01, 'Rejected setup reports actualRR ≈ 1.0');
 
-  // Exactly 1.9R must pass
+  // Exactly 1.9R must fail
   // risk = 0.0020, reward = 0.0038 → 1.9R
   const result19 = validateTradeSetup({
     symbol: 'EURUSD', instrumentId: 'EURUSD', direction: 'BULLISH',
@@ -166,7 +166,7 @@ console.log('\n── Test 6: R:R < 1.9 rejected ──');
     entryPrice: 1.10000, stopLossPrice: 1.09800, targetPrice: 1.10380,
     invalidationPrice: 1.09800,
   });
-  assert(result19.isValid, '1.9R EURUSD setup accepted');
+  assert(!result19.isValid, '1.9R EURUSD setup rejected');
   assertClose(result19.actualRR, 1.9, 0.02, 'Exactly 1.9R setup reports correct RR');
 }
 
@@ -201,9 +201,7 @@ for (const inst of instrumentTests) {
     entryPrice: inst.entry, stopLossPrice: validSL, targetPrice: validTP,
     invalidationPrice: validSL,
   });
-  if (validResult.actualRR >= 1.9) {
-    assert(validResult.isValid, `${inst.id}: SL structural (${inst.aboveMin}) → accepted at ${validResult.actualRR.toFixed(2)}R`);
-  }
+  assert(validResult.isValid && validResult.actualRR >= 2, `${inst.id}: SL structural (${inst.aboveMin}) → accepted at ${validResult.actualRR.toFixed(2)}R`);
 }
 
 // ─── TEST 8: 33R Forensic Analysis ───────────────────────────────────────────

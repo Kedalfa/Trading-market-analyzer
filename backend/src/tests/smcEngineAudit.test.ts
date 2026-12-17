@@ -37,10 +37,10 @@ console.log('\nScenario B: EUR/USD Bullish — 32-pip structural SL (should PASS
   const r = validateTradeSetup({
     instrumentId: 'EURUSD', symbol: 'EUR/USD', direction: 'BULLISH',
     currentPrice: 1.08500, entryPrice: 1.08540, stopLossPrice: 1.08220,
-    targetPrice: 1.09150, invalidationPrice: 1.08220,
+    targetPrice: 1.09180, invalidationPrice: 1.08220,
   });
   assert('B1: Structural setup accepted', r.isValid);
-  assert('B2: R:R >= 1.9', r.actualRR >= 1.9);
+  assert('B2: R:R >= 2', r.actualRR >= 2);
 }
 
 // SCENARIO C: XAU/USD Bearish — $2 SL (should REJECT)
@@ -63,7 +63,7 @@ console.log('\nScenario D: XAU/USD Bearish — $25 structural SL (should PASS)')
     targetPrice: 4577.00, invalidationPrice: 4661.00,
   });
   assert('D1: $25 XAU/USD stop accepted', r.isValid);
-  assert('D2: R:R >= 1.9', r.actualRR >= 1.9);
+  assert('D2: R:R >= 2', r.actualRR >= 2);
 }
 
 // SCENARIO E: BTC/USDT Bull — $150 SL (below $300 minimum, should REJECT)
@@ -86,7 +86,7 @@ console.log('\nScenario F: BTC/USDT Bull — $600 structural SL (should PASS)');
     targetPrice: 79500, invalidationPrice: 77400,
   });
   assert('F1: $600 BTC stop accepted', r.isValid);
-  assert('F2: R:R >= 1.9', r.actualRR >= 1.9);
+  assert('F2: R:R >= 2', r.actualRR >= 2);
 }
 
 // SCENARIO G: USD/JPY Bear — 10-pip SL (below 20-pip minimum, should REJECT)
@@ -109,10 +109,10 @@ console.log('\nScenario H: USD/JPY Bear — 30-pip structural SL (should PASS)')
     targetPrice: 158.50, invalidationPrice: 159.50,
   });
   assert('H1: 30-pip JPY stop accepted', r.isValid);
-  assert('H2: R:R >= 1.9', r.actualRR >= 1.9);
+  assert('H2: R:R >= 2', r.actualRR >= 2);
 }
 
-// SCENARIO I: R:R below 1.9 even with structural SL (should REJECT)
+// SCENARIO I: R:R below 2 even with structural SL (should REJECT)
 console.log('\nScenario I: EUR/USD — R:R = 0.8 with adequate SL (should REJECT)');
 {
   const r = validateTradeSetup({

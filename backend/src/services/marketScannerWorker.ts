@@ -1,7 +1,7 @@
 /**
  * Background Real-Time Market Scanner Worker
  * Continuously evaluates all active watchlist instruments across verified market feeds
- * (Yahoo Finance for FX/Metals/Indices, Binance for Crypto).
+ * (Deriv for FX/Metals/Indices, Binance for Crypto).
  * Executes deterministic SMC Detection + AI Structural Intelligence + Quality Scoring.
  * Automatically dispatches proactive Grade A/A+ alerts to connected Telegram users.
  */
@@ -12,11 +12,12 @@ import { TelegramAlertLog } from '../models/TelegramAlertLog';
 import { getInstrumentMapping } from '../config/instrumentRegistry';
 import { getAuthoritativeCandles } from './marketDataService';
 import { getEventsForInstrument } from './newsService';
-import { runSMCPipeline } from '../engine';
-import { generateStructuredSMCAnalysis } from './aiReasoningService';
+import { hasCurrentClose } from '../engine/timeframes';
+import { runSMCPipeline, SETUP_BARS, CONTEXT_BARS } from '../engine';
+import { scanDecision } from './scanDecision';
 import { telegramAlertDispatcher } from './telegramAlertDispatcher';
-import { Instrument } from '../types/market';
-import { validateTradeSetup, ACTIVE_SUPPORTED_INSTRUMENTS } from './tradeSetupValidator';
+import { Candle, Instrument } from '../types/market';
+import { ACTIVE_SUPPORTED_INSTRUMENTS } from './tradeSetupValidator';
 import { executeExnessTrade } from './exnessExecutionService';
 import { config } from '../config/config';
 
@@ -45,25 +46,30 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
   scannerHealth.lastScannedSymbol = instrumentId;
   scannerHealth.lastScanTimestamp = new Date().toISOString();
 
-  let candles: any[] | null = null;
-  let htfCandles: any[] | null = null;
+  let livePrice: number;
+  let candles: Candle[];
+  let htfCandles: Candle[];
 
   try {
     const [res15m, res4h] = await Promise.all([
-      getAuthoritativeCandles(instrumentId, timeframe, 120),
-      getAuthoritativeCandles(instrumentId, '4H', 80),
+      getAuthoritativeCandles(instrumentId, timeframe, SETUP_BARS),
+      getAuthoritativeCandles(instrumentId, '4H', CONTEXT_BARS),
     ]);
-    candles = res15m?.candles || null;
-    htfCandles = res4h?.candles || null;
+    // Historical bars can still be charted, but must not trigger live alerts or execution.
+    if (res15m?.status !== 'LIVE' || res4h?.status !== 'LIVE' ||
+        !res15m.quote?.isRealTime || !res4h.quote?.isRealTime) return;
+    livePrice = res15m.quote.price;
+    candles = res15m.candles;
+    htfCandles = res4h.candles;
   } catch (err) {
     console.warn(`[MarketScanner] Authoritative feed fetch error for ${instrumentId}:`, err);
     return;
   }
 
-  if (!candles || candles.length < 20) return;
+  if (candles.length < 20 || htfCandles.length <= 10) return;
 
   const mapping = getInstrumentMapping(instrumentId);
-  const provider = mapping?.provider || (instrumentId.includes('USDT') || instrumentId === 'XAUUSD' ? 'binance' : 'yahoo');
+  const provider = mapping?.provider || (instrumentId.includes('USDT') ? 'binance' : 'yahoo');
 
   const instObj: Instrument = {
     id: instrumentId,
@@ -75,12 +81,16 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
     pipSize: mapping?.pipSize || (instrumentId.includes('JPY') ? 0.01 : 0.0001),
     tickSize: mapping?.tickSize || (instrumentId.includes('JPY') ? 0.001 : 0.00001),
     defaultTimeframe: '15M',
-    provider: (provider === 'binance' ? 'binance' : 'yahoo') as 'binance' | 'yahoo',
+    provider: provider === 'deriv' || provider === 'exness' || provider === 'binance' ? provider : 'yahoo',
   };
 
   // Run Deterministic SMC Pipeline (Single Source of Truth)
   const pipe = runSMCPipeline(instObj, candles, timeframe);
-  const htfPipe = htfCandles && htfCandles.length > 10 ? runSMCPipeline(instObj, htfCandles, '4H') : undefined;
+  const htfPipe = runSMCPipeline(instObj, htfCandles, '4H', pipe.calculationTimestamp);
+  if (pipe.candles.length < 20 || htfPipe.candles.length <= 10) return;
+
+  // A live quote cannot make an old candle series current.
+  if (!hasCurrentClose(pipe) || !hasCurrentClose(htfPipe)) return;
 
   // Macro News & Calendar
   const newsEvents = getEventsForInstrument(instrumentId);
@@ -91,105 +101,61 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
     warningMessage: newsEvents.warningMessage,
   };
 
-  // AI Structural Intelligence & Setup Quality Evaluation
-  const structAnalysis = generateStructuredSMCAnalysis(pipe, newsContext, 'standard_smc', htfPipe);
+  const decision = scanDecision(pipe, htfPipe, livePrice, newsContext);
+  if (decision.reason === 'Qualified') {
+    const { structAnalysis, scenario, isBull, entry, stopLoss, target2, rr } = decision;
 
-  // Setup Quality & Confluence Filter
-  const quality = structAnalysis.setupQuality;
-  const isBull = structAnalysis.marketOverview.htfBias === 'BULLISH';
-  const scenario = isBull ? structAnalysis.scenarios.bullish : structAnalysis.scenarios.bearish;
-
-  // Strict Confluence Gate: Legitimate SMC structure required, Grade >= 75, High Probability, Not TOO_FAR
-  if (
-    scenario.isStructureIdentified &&
-    scenario.entryProximityState !== 'TOO_FAR' &&
-    quality.totalScore >= 75 &&
-    scenario.probabilityGrade === 'HIGH_PROBABILITY'
-  ) {
-    const entry = isBull ? scenario.entryZoneHigh : scenario.entryZoneLow;
-    const stopLoss = scenario.invalidationPrice;
-    const target2 = scenario.potentialTargets[1]?.price || scenario.potentialTargets[0]?.price;
-
-    if (!target2 || target2 <= 0 || (isBull ? target2 <= entry : target2 >= entry)) {
-      console.warn(`[MarketScanner] Setup rejected for ${instObj.symbol}: Invalid target structure (${target2}).`);
-      return;
+    // Check before superseding any opposite pending setup. The unique ID on
+    // insertion also protects concurrent scans across workers and restarts.
+    if (decision.gapId) {
+      const snapshot = isBull ? 'bullishScenario' : 'bearishScenario';
+      if (await Analysis.exists({
+        instrumentId, timeframe, direction: scenario.type,
+        $or: [
+          { analysisId: decision.gapId },
+          // Earlier automated alerts used a date and a daily counter.
+          { analysisId: /^SMC-/, [snapshot + '.entryStructureId']: scenario.entryStructureId },
+        ],
+      })) return;
     }
-
-    const validation = validateTradeSetup({
-      instrumentId,
-      symbol: instObj.symbol,
-      direction: isBull ? 'BULLISH' : 'BEARISH',
-      currentPrice: pipe.lastPrice,
-      entryPrice: Number(entry.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
-      stopLossPrice: Number(stopLoss.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
-      targetPrice: Number(target2.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
-      invalidationPrice: Number(scenario.invalidationPrice.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
-    });
-
-    // Hard Safety Gate: Never publish any setup that fails validation
-    if (!validation.isValid) {
-      console.warn(`[MarketScanner] Setup rejected for ${instObj.symbol}: ${validation.rejectionReason}`);
-      return;
-    }
-
-    const rr = Number(validation.actualRR.toFixed(2));
 
     // Evaluate Existing Waiting / Active Setups for this Symbol
     const existingOpenSetups = await Analysis.find({
       symbol: instObj.symbol,
-      'outcome.status': { $in: ['OPEN', 'WAITING_FOR_ENTRY', 'APPROACHING_ENTRY', 'ENTRY_REACHED'] },
+      'outcome.status': { $in: ['OPEN', 'WAITING_FOR_ENTRY', 'APPROACHING_ENTRY', 'ENTRY_REACHED', 'MONITORING_PAUSED'] },
     });
 
-    // Check if an active IN-MARKET trade (ENTRY_REACHED) exists (Do NOT invalidate active trades)
-    const hasActiveLiveTrade = existingOpenSetups.some(s => s.outcome?.status === 'ENTRY_REACHED');
-
-    // Check Supercession: If existing setups are WAITING, evaluate if new structure invalidates them
+    // Match replay: one waiting order per market, no replacement after fill.
+    const direction = isBull ? 'BULLISH' : 'BEARISH';
+    if (existingOpenSetups.some(s => s.outcome?.status === 'ENTRY_REACHED' ||
+        s.outcome?.entryReachedAt || s.direction === direction)) return;
     for (const oldSetup of existingOpenSetups) {
-      if (oldSetup.outcome?.status === 'ENTRY_REACHED') {
-        // Active in-market trade continues its own lifecycle; never auto-invalidate live trades
-        continue;
-      }
+      const prev = oldSetup.outcome.status;
+      oldSetup.outcome.status = 'INVALIDATED';
+      oldSetup.outcome.completedAt = new Date();
+      oldSetup.outcome.resolvedAt = new Date();
+      oldSetup.outcome.invalidatedReason = `Superseded by new ${isBull ? 'Bullish' : 'Bearish'} market structure shift`;
+      oldSetup.outcome.triggerReason = `Structural shift: New ${isBull ? 'Bullish' : 'Bearish'} setup emerged at ${pipe.lastPrice}`;
+      oldSetup.outcome.monitoringStatus = 'Resolved: Invalidated';
+      oldSetup.outcome.auditTrail.push({
+        previousStatus: prev,
+        newStatus: 'INVALIDATED',
+        timestamp: new Date(),
+        triggerPrice: pipe.lastPrice,
+        triggerReason: `Superseded by new ${isBull ? 'Bullish' : 'Bearish'} setup`,
+        observedPrice: pipe.lastPrice,
+      });
+      await oldSetup.save();
 
-      // If existing waiting setup has opposing direction, new MSS/BOS directly invalidates old thesis
-      if (oldSetup.direction !== (isBull ? 'BULLISH' : 'BEARISH')) {
-        const prev = oldSetup.outcome.status;
-        oldSetup.outcome.status = 'INVALIDATED';
-        oldSetup.outcome.completedAt = new Date();
-        oldSetup.outcome.resolvedAt = new Date();
-        oldSetup.outcome.invalidatedReason = `Superseded by new ${isBull ? 'Bullish' : 'Bearish'} market structure shift`;
-        oldSetup.outcome.triggerReason = `Structural shift: New ${isBull ? 'Bullish' : 'Bearish'} setup emerged at ${pipe.lastPrice}`;
-        oldSetup.outcome.monitoringStatus = 'Resolved: Invalidated';
-        oldSetup.outcome.auditTrail.push({
-          previousStatus: prev,
-          newStatus: 'INVALIDATED',
-          timestamp: new Date(),
-          triggerPrice: pipe.lastPrice,
-          triggerReason: `Superseded by new ${isBull ? 'Bullish' : 'Bearish'} setup`,
-          observedPrice: pipe.lastPrice,
-        });
-        await oldSetup.save();
-
-        await telegramAlertDispatcher.dispatchLifecycleAlert(
-          oldSetup.analysisId,
-          oldSetup.symbol,
-          'INVALIDATED',
-          'SETUP INVALIDATED',
-          '',
-          pipe.lastPrice,
-          oldSetup
-        );
-      } else {
-        // If same direction waiting setup already exists within 0.1% price range, avoid duplicate spam
-        const priceDiff = Math.abs(oldSetup.entryPrice - entry);
-        if (priceDiff < (oldSetup.entryPrice * 0.002)) {
-          return;
-        }
-      }
-    }
-
-    if (hasActiveLiveTrade) {
-      // Live trade is active; avoid overlapping new setup alert until trade resolves
-      return;
+      await telegramAlertDispatcher.dispatchLifecycleAlert(
+        oldSetup.analysisId,
+        oldSetup.symbol,
+        'INVALIDATED',
+        'SETUP INVALIDATED',
+        '',
+        pipe.lastPrice,
+        oldSetup
+      );
     }
 
     // Generate unique Setup ID (e.g. SMC-EURUSD-20260816-01)
@@ -199,13 +165,13 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
       savedAt: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) },
     });
     const setupIndex = String(countToday + 1).padStart(2, '0');
-    const setupId = `SMC-${instObj.symbol.replace('/', '')}-${dateStr}-${setupIndex}`;
+    const setupId = decision.gapId ?? `SMC-${instObj.symbol.replace('/', '')}-${dateStr}-${setupIndex}`;
 
     // Extract all TP levels from potentialTargets BEFORE building scanDoc
     // potentialTargets[0] = TP1 (internal liquidity / partial)
     // potentialTargets[1] = TP2 (prime structural target = targetPrice)
     // potentialTargets[2] = TP3 (extended runner, if available)
-    const tp1Price = scenario.potentialTargets[0]?.price;
+    const tp1Price = scenario.potentialTargets.length > 1 ? scenario.potentialTargets[0].price : undefined;
     const tp2Price = target2;  // already validated above
     const tp3Price = scenario.potentialTargets[2]?.price;
     const decimals = instObj.assetClass === 'forex' ? 5 : 2;
@@ -218,7 +184,7 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
         instrumentId,
         timeframe,
         htfTimeframe: '4H',
-        currentPrice: pipe.lastPrice,
+        currentPrice: livePrice,
         direction: isBull ? 'BULLISH' : 'BEARISH',
         entryPrice: Number(entry.toFixed(decimals)),
         stopLossPrice: Number(stopLoss.toFixed(decimals)),
@@ -247,7 +213,7 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
               previousStatus: 'NEW',
               newStatus: 'OPEN',
               timestamp: new Date(),
-              triggerReason: 'Scanner detected new Grade A SMC confluence setup & pushed Telegram alert',
+              triggerReason: 'Scanner saved a qualifying setup before alert dispatch',
               observedPrice: pipe.lastPrice,
             },
           ],
@@ -276,7 +242,7 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
 
     // 2. Dispatch formatted Telegram alert only AFTER successful authoritative persistence
     // Use the already-extracted target values (tp1Price, tp2Price, tp3Price)
-    const target1 = tp1Price || tp2Price;
+    const target1 = tp1Price;
     const target3 = tp3Price;
 
     await telegramAlertDispatcher.dispatchNewSetupAlert({
@@ -305,7 +271,7 @@ export async function scanInstrumentForSetups(instrumentId: string, timeframe = 
           direction: isBull ? 'BULLISH' : 'BEARISH',
           entryPrice: Number(entry.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
           stopLoss: Number(stopLoss.toFixed(instObj.assetClass === 'forex' ? 5 : 2)),
-          takeProfit1: Number(target1.toFixed(decimals)),
+          takeProfit1: Number(target2.toFixed(decimals)),
           takeProfit2: Number(target2.toFixed(decimals)),
           takeProfit3: target3 ? Number(target3.toFixed(decimals)) : undefined,
           riskPercent: config.exness.maxRiskPercent,

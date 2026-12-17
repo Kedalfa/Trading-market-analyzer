@@ -4,8 +4,8 @@
   "private": true,
   "description": "SMC Market Analyzer — Next.js Frontend",
   "scripts": {
-    "dev": "next dev --port 3000",
-    "build": "next build",
+    "dev": "next dev --webpack --port 3000",
+    "build": "next build --webpack",
     "start": "next start",
     "lint": "eslint"
   },

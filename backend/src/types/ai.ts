@@ -20,6 +20,14 @@ export interface SetupQualityScore {
 }
 
 export interface TradingScenario {
+  quality?: SetupQualityScore;
+  missingConditions?: string[];
+  evidenceChecks?: {
+    category: 'Structure' | 'Liquidity' | 'Momentum' | 'Imbalance' | 'Range';
+    label: string;
+    passed: boolean;
+    note: string;
+  }[];
   id: string;
   type: 'BULLISH' | 'BEARISH' | 'NEUTRAL';
   probabilityGrade: 'HIGH_PROBABILITY' | 'MODERATE_PROBABILITY' | 'LOW_PROBABILITY' | 'CONDITIONAL';

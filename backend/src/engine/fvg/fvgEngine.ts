@@ -2,7 +2,7 @@ import { Candle } from '../../types/market';
 import { FairValueGap, DisplacementMove } from '../../types/smc';
 
 export interface FVGEngineOptions {
-  minGapPipsMultiplier?: number; // Minimum gap threshold in terms of price %
+  minGapPipsMultiplier?: number; // Fraction of middle candle open (0.0001 = 0.01%)
   timeframe: string;
 }
 
@@ -24,6 +24,7 @@ export function detectFairValueGaps(
     // 1. Bullish FVG: Gap between Candle 1 High and Candle 3 Low
     if (c3.low > c1.high) {
       const gapSize = c3.low - c1.high;
+      if (gapSize < Math.abs(c2.open) * minGapPipsMultiplier) continue;
       const top = c3.low;
       const bottom = c1.high;
       const midpoint = (top + bottom) / 2;
@@ -56,7 +57,7 @@ export function detectFairValueGaps(
         if (futureBar.low <= top) {
           // Entered gap
           const penetration = top - futureBar.low;
-          const pct = Math.min(100, Math.round((penetration / gapSize) * 100));
+          const pct = Math.min(99, Math.round((penetration / gapSize) * 100));
           fvg.mitigationPercent = Math.max(fvg.mitigationPercent, pct);
 
           if (futureBar.low <= bottom) {
@@ -74,6 +75,7 @@ export function detectFairValueGaps(
     // 2. Bearish FVG: Gap between Candle 1 Low and Candle 3 High
     if (c3.high < c1.low) {
       const gapSize = c1.low - c3.high;
+      if (gapSize < Math.abs(c2.open) * minGapPipsMultiplier) continue;
       const top = c1.low;
       const bottom = c3.high;
       const midpoint = (top + bottom) / 2;
@@ -104,7 +106,7 @@ export function detectFairValueGaps(
         const futureBar = candles[k];
         if (futureBar.high >= bottom) {
           const penetration = futureBar.high - bottom;
-          const pct = Math.min(100, Math.round((penetration / gapSize) * 100));
+          const pct = Math.min(99, Math.round((penetration / gapSize) * 100));
           fvg.mitigationPercent = Math.max(fvg.mitigationPercent, pct);
 
           if (futureBar.high >= top) {

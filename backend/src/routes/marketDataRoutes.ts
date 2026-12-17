@@ -16,7 +16,7 @@ const router = Router();
 router.get('/health', async (req: Request, res: Response) => {
   try {
     const health = await getMarketDataHealth();
-    const isAllConnected = health.every(h => h.status !== 'UNAVAILABLE');
+    const isAllConnected = health.every(h => h.status === 'LIVE' || h.status === 'MARKET_CLOSED');
 
     res.json({
       success: true,
@@ -59,7 +59,9 @@ router.get('/:instrumentId', async (req: Request, res: Response) => {
     if (!data || !data.candles || data.candles.length === 0) {
       return res.status(503).json({
         success: false,
-        error: `Live market data unavailable from authoritative feed for ${instrumentId}.`,
+        error: mapping?.id === 'XAUUSD'
+          ? 'XAU/USD spot data is unavailable. No proxy prices are used.'
+          : `Live market data unavailable from authoritative feed for ${instrumentId}.`,
         data: null,
         meta: {
           instrumentId,
@@ -84,8 +86,8 @@ router.get('/:instrumentId', async (req: Request, res: Response) => {
         isRealTime: data.status === 'LIVE',
         provider: data.provider,
         status: data.status,
-        lastUpdated: Date.now(),
-        statusMessage: `Verified real market data active from ${data.provider} (${data.candles.length} bars)`,
+        lastUpdated: data.quote?.providerTimestamp ?? 0,
+        statusMessage: `${data.status} data from ${data.provider} (${data.candles.length} bars)`,
       },
     });
   } catch (err: any) {

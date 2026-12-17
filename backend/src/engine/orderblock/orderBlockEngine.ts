@@ -22,11 +22,12 @@ export function detectOrderBlocks(
     if (disp.direction === 'BULLISH') {
       // Find last bearish candle before upward displacement
       let originIdx = startIndex - 1;
-      while (originIdx >= 0 && candles[originIdx].close > candles[originIdx].open && startIndex - originIdx < 3) {
+      while (originIdx >= 0 && startIndex - originIdx <= 3 &&
+             candles[originIdx].close >= candles[originIdx].open) {
         originIdx--;
       }
 
-      if (originIdx >= 0) {
+      if (originIdx >= 0 && startIndex - originIdx <= 3) {
         const origin = candles[originIdx];
         const originKey = `bull-${origin.timestamp}`;
 
@@ -39,7 +40,7 @@ export function detectOrderBlocks(
 
         // Check if there is an associated structure break near this displacement
         const assocBreak = breaks.find(
-          b => b.direction === 'BULLISH' && b.breakingTimestamp >= disp.startTimestamp
+          b => b.direction === 'BULLISH' && b.breakingCandleIndex >= disp.startIndex && b.breakingCandleIndex <= disp.endIndex
         );
 
         const ob: OrderBlock = {
@@ -64,14 +65,13 @@ export function detectOrderBlocks(
           const bar = candles[k];
           const obMidpoint = (topPrice + bottomPrice) / 2;
 
-          if (bar.low <= topPrice && bar.low >= bottomPrice) {
+          if (bar.low <= topPrice && bar.close >= bottomPrice) {
             // Wick entered the OB — track as a touch but do NOT mark mitigated
             ob.touchCount++;
 
             // Mitigation requires a candle BODY CLOSE past the OB midpoint (50% CE rule)
             // A body close past mid = institutional demand genuinely consumed
-            const bodyClose = Math.min(bar.open, bar.close);
-            if (bodyClose <= obMidpoint) {
+            if (bar.close <= obMidpoint) {
               ob.isMitigated = true;
               ob.mitigationTimestamp = bar.timestamp;
               ob.validityStatus = 'MITIGATED';
@@ -80,7 +80,12 @@ export function detectOrderBlocks(
             // Body closed BELOW the OB entirely: failed support → Bearish Breaker Block
             ob.validityStatus = 'BREAKER';
             ob.isBreaker = true;
+            ob.isMitigated = false;
+            ob.mitigationTimestamp = undefined;
             ob.classificationReason += ' (Failed support transformed into Bearish Breaker)';
+            const failedAgain = candles.slice(k + 1).some(c =>
+              ob.type === 'BULLISH' ? c.close > topPrice : c.close < bottomPrice);
+            if (failedAgain) ob.validityStatus = 'VIOLATED';
             break;
           }
         }
@@ -89,11 +94,12 @@ export function detectOrderBlocks(
       }
     } else { // BEARISH DISPLACEMENT
       let originIdx = startIndex - 1;
-      while (originIdx >= 0 && candles[originIdx].close < candles[originIdx].open && startIndex - originIdx < 3) {
+      while (originIdx >= 0 && startIndex - originIdx <= 3 &&
+             candles[originIdx].close <= candles[originIdx].open) {
         originIdx--;
       }
 
-      if (originIdx >= 0) {
+      if (originIdx >= 0 && startIndex - originIdx <= 3) {
         const origin = candles[originIdx];
         const originKey = `bear-${origin.timestamp}`;
 
@@ -105,7 +111,7 @@ export function detectOrderBlocks(
         const bottomPrice = Math.min(origin.open, origin.close, origin.low);
 
         const assocBreak = breaks.find(
-          b => b.direction === 'BEARISH' && b.breakingTimestamp >= disp.startTimestamp
+          b => b.direction === 'BEARISH' && b.breakingCandleIndex >= disp.startIndex && b.breakingCandleIndex <= disp.endIndex
         );
 
         const ob: OrderBlock = {
@@ -129,13 +135,12 @@ export function detectOrderBlocks(
           const bar = candles[k];
           const obMidpoint = (topPrice + bottomPrice) / 2;
 
-          if (bar.high >= bottomPrice && bar.high <= topPrice) {
+          if (bar.high >= bottomPrice && bar.close <= topPrice) {
             // Wick entered OB from below — touch recorded
             ob.touchCount++;
 
             // Mitigation requires a body CLOSE past the OB midpoint (50% CE rule)
-            const bodyClose = Math.max(bar.open, bar.close);
-            if (bodyClose >= obMidpoint) {
+            if (bar.close >= obMidpoint) {
               ob.isMitigated = true;
               ob.mitigationTimestamp = bar.timestamp;
               ob.validityStatus = 'MITIGATED';
@@ -144,7 +149,12 @@ export function detectOrderBlocks(
             // Body closed ABOVE the OB entirely: failed resistance → Bullish Breaker Block
             ob.validityStatus = 'BREAKER';
             ob.isBreaker = true;
+            ob.isMitigated = false;
+            ob.mitigationTimestamp = undefined;
             ob.classificationReason += ' (Failed resistance transformed into Bullish Breaker)';
+            const failedAgain = candles.slice(k + 1).some(c =>
+              ob.type === 'BULLISH' ? c.close > topPrice : c.close < bottomPrice);
+            if (failedAgain) ob.validityStatus = 'VIOLATED';
             break;
           }
         }

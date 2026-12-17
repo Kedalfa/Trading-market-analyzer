@@ -1,7 +1,7 @@
 /**
  * Yahoo Finance Real Market Data Service
  * Provides genuine, non-synthetic OHLCV candles and real-time quotes for Forex (EURUSD=X, GBPUSD=X, JPY=X),
- * Commodities (GC=F Gold), and Indices (^GSPC, ^IXIC).
+ * Commodities (GC=F Gold), and Indices (^GSPC, ^NDX).
  * ZERO fake/synthetic fallback: if provider fails, returns null.
  */
 

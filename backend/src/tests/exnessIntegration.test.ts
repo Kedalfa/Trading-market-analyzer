@@ -72,7 +72,7 @@ async function runExnessTests() {
     direction: 'BULLISH',
     entryPrice: 1.08550,
     stopLoss: 1.08300,
-    takeProfit1: 1.09000,
+    takeProfit1: 1.09050,
     takeProfit2: 1.09500,
     riskPercent: 1.0,
     comment: 'SMC-TEST-01',
@@ -81,7 +81,7 @@ async function runExnessTests() {
   assert(execResult.success === true, 'Execution service returns valid structural response');
   assert(execResult.symbol === 'EURUSDm' || execResult.symbol === 'EURUSD', `Symbol formatted correctly: ${execResult.symbol}`);
   assert(execResult.stopLoss === 1.08300, `Stop loss preserved: ${execResult.stopLoss}`);
-  assert(execResult.takeProfit === 1.09000, `Take profit preserved: ${execResult.takeProfit}`);
+  assert(execResult.takeProfit === 1.09050, `Take profit preserved: ${execResult.takeProfit}`);
   assert(execResult.volume > 0, `Volume assigned: ${execResult.volume} lots`);
 
   // ── 5. Account Info Fallback / Sync ──────────────────────────────

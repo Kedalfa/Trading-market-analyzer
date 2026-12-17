@@ -17,6 +17,8 @@
  * 12. Automatic Signal Dispatch (only active authenticated sessions receive setup alerts)
  */
 
+import { TelegramAlertLog } from '../models/TelegramAlertLog';
+import type { AlertDispatchParams } from '../services/telegramAlertDispatcher';
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { config } from '../config/config';
@@ -379,6 +381,26 @@ async function runSuite() {
     assert(!eligibleChatIds.includes(999222), 'Unauthenticated user (999222) is NOT eligible for setup alerts');
     assert(!eligibleChatIds.includes(strangerTgId), 'Stranger (777000) is NOT eligible for setup alerts');
 
+    // Exercise the actual dispatchers with a stubbed transport.
+    const setupId = 'fixture-' + crypto.randomUUID();
+    await TelegramUser.updateOne({chatId:tgUserId1},{$set:{watchlist:['EURUSD','US500'],
+      'settings.isMuted':false,'settings.alertTypes.newSetup':true,'settings.alertTypes.tp1':true}});
+    capturedMessages.length = 0;
+    const fixture = { setupId, symbol:'EUR/USD', direction:'BULLISH', entryBottom:1.12345,
+      entryTop:1.12355, stopLoss:1.12155, target2:1.12755, riskReward:2, invalidation:1.12155,
+      analysis:{setupQuality:{grade:'A',totalScore:80},structuralEvidence:{bulletPoints:[]},
+        newsContext:{},sessionContext:{},marketOverview:{htfBias:'Bullish',intermediateStructure:'Test',
+          lowerTimeframeStatus:'Test'},liquidityMap:{nextTargetSummary:'Test'}} } as unknown as AlertDispatchParams;
+    await telegramAlertDispatcher.dispatchNewSetupAlert(fixture);
+    await telegramAlertDispatcher.dispatchNewSetupAlert(fixture);
+    const doc = {analysisId:setupId,symbol:'S&P 500',targetPrice:6000,direction:'BULLISH'};
+    await telegramAlertDispatcher.dispatchLifecycleAlert(setupId,'S&P 500','TP_HIT','','',6000,doc);
+    const sent = capturedMessages.filter(m=>m.chatId===tgUserId1);
+    assert(sent.length===2 && sent[0].text.includes('1.12345') && sent[1].text.includes('S&amp;P 500'),
+      'Setup and outcome delivered once each to mocked account with correct prices and symbols');
+    assert(!capturedMessages.some(m=>[888111,999222,strangerTgId].includes(Number(m.chatId))),
+      'Dispatcher excluded unauthorized accounts');
+    await TelegramAlertLog.deleteMany({setupId});
   } finally {
     // Cleanup test users
     await TelegramUser.deleteMany({

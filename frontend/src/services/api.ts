@@ -212,7 +212,18 @@ export async function deleteAnalysis(analysisId: string) {
 }
 
 export async function fetchSetupDetails(analysisId: string) {
-  return apiFetch<any>(`/api/analyses/${analysisId}/details`);
+  return apiFetch<{
+    analysisId: string; symbol: string; timeframe: string; direction: string;
+    quality: { grade: string; totalScore: number };
+    setupModel: string; trigger: string; whyOccurred: string; savedAt: string;
+    evidenceChecklist: { passed: boolean; label: string; note: string }[];
+    entryPrice: number; entryReason: string; stopLossPrice: number; invalidationReason: string;
+    riskRewardRatio: number; targetPrice: number; targetReason: string;
+    takeProfit1?: number; takeProfit2?: number; takeProfit3?: number;
+    currentMonitoringState: {
+      monitoringStatus: string; maxFavorableExcursion?: number; maxAdverseExcursion?: number;
+    };
+  }>(`/api/analyses/${analysisId}/details`);
 }
 
 // ────────────────────────────────────────────────
@@ -411,13 +422,11 @@ export async function fetchTelegramAlertLogs(): Promise<Array<{
 }
 
 export async function fetchTelegramAccounts(): Promise<TelegramAccountSummary[]> {
-  const res = await apiFetch<{ data: TelegramAccountSummary[] }>('/api/telegram/accounts');
-  return (res as any).data ?? res;
+  return apiFetch<TelegramAccountSummary[]>('/api/telegram/accounts');
 }
 
 export async function fetchTelegramAccountDetails(identifier: string | number): Promise<TelegramAccountDetails> {
-  const res = await apiFetch<{ data: TelegramAccountDetails }>(`/api/telegram/accounts/${identifier}`);
-  return (res as any).data ?? res;
+  return apiFetch<TelegramAccountDetails>(`/api/telegram/accounts/${identifier}`);
 }
 
 export async function disconnectTelegramAccount(identifier: string | number): Promise<{ success: boolean; message: string }> {
@@ -427,7 +436,7 @@ export async function disconnectTelegramAccount(identifier: string | number): Pr
 // ────────────────────────────────────────────────
 // Chart Vision Independent Image Analysis API
 // ────────────────────────────────────────────────
-export async function analyzeChartScreenshotViaBackend(imageBase64: string): Promise<any> {
+export async function analyzeChartScreenshotViaBackend(imageBase64: string): Promise<import('../../../backend/src/services/chartVisionService').ChartVisionResponse> {
   return apiFetch('/api/chart-vision/analyze', {
     method: 'POST',
     body: JSON.stringify({ imageBase64 }),
@@ -447,7 +456,7 @@ export interface Instrument {
   pipSize: number;
   tickSize: number;
   defaultTimeframe: string;
-  provider: 'binance' | 'yahoo' | 'custom';
+  provider: 'binance' | 'deriv' | 'yahoo' | 'custom';
   isActive: boolean;
 }
 

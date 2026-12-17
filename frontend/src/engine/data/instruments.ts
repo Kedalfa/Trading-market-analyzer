@@ -23,7 +23,7 @@ export const SUPPORTED_INSTRUMENTS: Instrument[] = [
     pipSize: 0.0001,
     tickSize: 0.00001,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   },
   {
     id: 'GBPUSD',
@@ -35,7 +35,7 @@ export const SUPPORTED_INSTRUMENTS: Instrument[] = [
     pipSize: 0.0001,
     tickSize: 0.00001,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   },
   {
     id: 'USDJPY',
@@ -47,7 +47,7 @@ export const SUPPORTED_INSTRUMENTS: Instrument[] = [
     pipSize: 0.01,
     tickSize: 0.001,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   },
   {
     id: 'XAUUSD',
@@ -59,30 +59,30 @@ export const SUPPORTED_INSTRUMENTS: Instrument[] = [
     pipSize: 0.1,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   },
   {
     id: 'US500',
     symbol: 'S&P 500',
-    name: 'S&P 500 Index',
+    name: 'US 500 (OTC)',
     assetClass: 'indices',
     baseCurrency: 'USD',
     quoteCurrency: 'USD',
     pipSize: 0.25,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   },
   {
     id: 'NAS100',
     symbol: 'NAS100',
-    name: 'Nasdaq 100 Index',
+    name: 'US Tech 100 (OTC)',
     assetClass: 'indices',
     baseCurrency: 'USD',
     quoteCurrency: 'USD',
     pipSize: 0.25,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'yahoo'
+    provider: 'deriv'
   }
 ];

@@ -63,7 +63,7 @@ export function getTimeframeSeconds(tf: string): number {
   return map[tf] ?? 900;
 }
 
-const BINANCE_BASE_URLS = [
+export const BINANCE_BASE_URLS = [
   'https://api.binance.com',
   'https://data-api.binance.vision',
   'https://api1.binance.com',
@@ -73,9 +73,6 @@ const BINANCE_BASE_URLS = [
 
 export function resolveBinanceSymbol(symbolOrId: string): string {
   const clean = symbolOrId.replace(/[\/\-_]/g, '').toUpperCase();
-  if (clean === 'XAUUSD' || clean === 'GOLD' || clean === 'XAU') {
-    return 'PAXGUSDT';
-  }
   return clean;
 }
 
@@ -155,7 +152,7 @@ export async function fetchBinanceBookQuote(symbol: string): Promise<CryptoQuote
   if (cached) return cached;
 
   for (const baseUrl of BINANCE_BASE_URLS) {
-    const url = `${baseUrl}/api/v3/ticker/bookTicker?symbol=${encodeURIComponent(binanceSym)}`;
+    const url = `${baseUrl}/api/v3/ticker/24hr?symbol=${encodeURIComponent(binanceSym)}`;
 
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
@@ -164,22 +161,23 @@ export async function fetchBinanceBookQuote(symbol: string): Promise<CryptoQuote
       const data: any = await res.json();
       const bid = parseFloat(data.bidPrice);
       const ask = parseFloat(data.askPrice);
-      if (isNaN(bid) || isNaN(ask)) continue;
+      if (data.symbol !== binanceSym || !Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) continue;
 
       const mid = Number(((bid + ask) / 2).toFixed(2));
       const spread = parseFloat((ask - bid).toFixed(2));
-      const now = Date.now();
+      const now = Number(data.closeTime);
+      if (!Number.isSafeInteger(now) || now <= 0 || now > Date.now() + 2000) continue;
 
       const quote: CryptoQuote = {
-        symbol: symbol === 'XAUUSD' || symbol === 'XAU/USD' ? 'XAU/USD' : binanceSym,
+        symbol: binanceSym,
         price: mid,
         bid,
         ask,
         spread,
         timestamp: now,
         formattedTime: new Date(now).toUTCString().slice(17, 25) + ' UTC',
-        source: binanceSym === 'PAXGUSDT' ? 'Binance Spot Gold Feed (PAXG)' : 'Binance Spot Market Feed',
-        status: 'LIVE',
+        source: 'Binance Spot Market Feed',
+        status: Date.now() - now <= 10000 ? 'LIVE' : 'OFFLINE',
       };
 
       cache.set(cacheKey, quote, 2); // 2s TTL for live ticker

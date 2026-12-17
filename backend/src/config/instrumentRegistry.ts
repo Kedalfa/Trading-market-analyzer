@@ -13,7 +13,7 @@ export interface InstrumentMapping {
   pipSize: number;
   tickSize: number;
   defaultTimeframe: string;
-  provider: 'binance' | 'yahoo' | 'twelvedata' | 'finnhub' | 'exness';
+  provider: 'binance' | 'deriv' | 'yahoo' | 'twelvedata' | 'finnhub' | 'exness';
   providerSymbol: string;
   exnessSymbol?: string;
   isActive: boolean;
@@ -31,8 +31,8 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.0001,
     tickSize: 0.00001,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: 'EURUSD=X',
+    provider: 'deriv',
+    providerSymbol: 'frxEURUSD',
     exnessSymbol: 'EURUSD',
     isActive: true,
   },
@@ -46,8 +46,8 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.0001,
     tickSize: 0.00001,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: 'GBPUSD=X',
+    provider: 'deriv',
+    providerSymbol: 'frxGBPUSD',
     exnessSymbol: 'GBPUSD',
     isActive: true,
   },
@@ -61,8 +61,8 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.01,
     tickSize: 0.001,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: 'JPY=X',
+    provider: 'deriv',
+    providerSymbol: 'frxUSDJPY',
     exnessSymbol: 'USDJPY',
     isActive: true,
   },
@@ -78,7 +78,7 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 1.0,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'exness',
+    provider: 'binance',
     providerSymbol: 'BTCUSDT',
     exnessSymbol: 'BTCUSD',
     isActive: true,
@@ -93,7 +93,7 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.1,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'exness',
+    provider: 'binance',
     providerSymbol: 'ETHUSDT',
     exnessSymbol: 'ETHUSD',
     isActive: false, // Deactivated from live universe per trading requirement
@@ -108,7 +108,7 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.01,
     tickSize: 0.001,
     defaultTimeframe: '15M',
-    provider: 'exness',
+    provider: 'binance',
     providerSymbol: 'SOLUSDT',
     exnessSymbol: 'SOLUSD',
     isActive: false, // Deactivated from live universe per trading requirement
@@ -125,8 +125,8 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
     pipSize: 0.1,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: 'PAXGUSDT', // London Bullion physical spot gold backed 1:1
+    provider: 'deriv',
+    providerSymbol: 'frxXAUUSD',
     exnessSymbol: 'XAUUSD',
     isActive: true,
   },
@@ -135,30 +135,30 @@ export const INSTRUMENT_REGISTRY: InstrumentMapping[] = [
   {
     id: 'US500',
     displaySymbol: 'S&P 500',
-    name: 'S&P 500 Index',
+    name: 'US 500 (OTC)',
     assetClass: 'indices',
     baseCurrency: 'USD',
     quoteCurrency: 'USD',
     pipSize: 0.25,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: '^GSPC',
+    provider: 'deriv',
+    providerSymbol: 'OTC_SPC',
     exnessSymbol: 'US500',
     isActive: true,
   },
   {
     id: 'NAS100',
     displaySymbol: 'NAS100',
-    name: 'Nasdaq 100 Index',
+    name: 'US Tech 100 (OTC)',
     assetClass: 'indices',
     baseCurrency: 'USD',
     quoteCurrency: 'USD',
     pipSize: 0.25,
     tickSize: 0.01,
     defaultTimeframe: '15M',
-    provider: 'exness',
-    providerSymbol: '^IXIC',
+    provider: 'deriv',
+    providerSymbol: 'OTC_NDX',
     exnessSymbol: 'USTEC', // Exness lists Nasdaq 100 as USTEC or USTECm
     isActive: true,
   },
@@ -171,6 +171,7 @@ const _byExnessSymbol = new Map<string, InstrumentMapping>();
 
 for (const inst of INSTRUMENT_REGISTRY) {
   _byId.set(inst.id, inst);
+  _byId.set(inst.displaySymbol, inst);
   _byProviderSymbol.set(inst.providerSymbol, inst);
   if (inst.exnessSymbol) {
     _byExnessSymbol.set(inst.exnessSymbol.toUpperCase(), inst);

@@ -1,12 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { EDUCATIONAL_CONCEPTS } from '@/services/educationalService';
 import { EducationalConcept } from '@/types/ai';
-import { 
-  X, BookOpen, CheckCircle2, AlertTriangle, HelpCircle, 
-  Sparkles, ShieldAlert, Binary, Search, TrendingUp, TrendingDown,
-  Layers, ArrowRight, Activity
+import {
+  X, BookOpen, CheckCircle2, AlertTriangle, Sparkles, ShieldAlert, Binary, Search, TrendingUp, TrendingDown, Activity
 } from 'lucide-react';
 
 interface EducationalModalProps {
@@ -20,13 +18,6 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
   const [searchQuery, setSearchQuery] = useState('');
   const [directionMode, setDirectionMode] = useState<'BULLISH' | 'BEARISH'>('BULLISH');
 
-  // Update selectedId if initialConceptId changes on open
-  React.useEffect(() => {
-    if (initialConceptId && EDUCATIONAL_CONCEPTS[initialConceptId]) {
-      setSelectedId(initialConceptId);
-    }
-  }, [initialConceptId]);
-
   if (!isOpen) return null;
 
   const concept: EducationalConcept = EDUCATIONAL_CONCEPTS[selectedId] || EDUCATIONAL_CONCEPTS.bos;
@@ -37,24 +28,24 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-3 sm:p-4">
-      <div className="flex flex-col md:flex-row w-full max-w-5xl h-[90vh] max-h-[850px] bg-[#0b101d] border border-[#1e293b] rounded-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-sm p-3 sm:p-4">
+      <div className="flex flex-col md:flex-row w-full max-w-5xl h-[90vh] max-h-[850px] bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden animate-in fade-in zoom-in-95 duration-150">
         
         {/* Left Concept Sidebar */}
-        <div className="w-full md:w-72 bg-[#090e1a] border-r border-[#1e293b] p-4 flex flex-col shrink-0">
+        <div className="w-full md:w-72 bg-slate-50 border-r border-slate-200 p-4 flex flex-col shrink-0">
           <div className="flex items-center gap-2 mb-3">
-            <BookOpen className="w-5 h-5 text-blue-400" />
-            <h3 className="font-bold text-white text-base">SMC Knowledge Hub</h3>
+            <BookOpen className="w-5 h-5 text-blue-700" />
+            <h3 className="font-bold text-slate-950 text-base">SMC Knowledge Hub</h3>
           </div>
 
           <div className="relative mb-3">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+            <Search className="w-3.5 h-3.5 text-slate-600 absolute left-2.5 top-2.5" />
             <input
               type="text"
               placeholder="Search concepts..."
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-[#0e1628] border border-[#1e293b] text-xs text-white placeholder-slate-500 focus:outline-none focus:border-blue-500"
+              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-950 placeholder-slate-600 focus:outline-none focus:border-blue-500"
             />
           </div>
 
@@ -65,12 +56,12 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
                 onClick={() => setSelectedId(item.id)}
                 className={`w-full text-left p-2.5 rounded-xl transition-all ${
                   selectedId === item.id
-                    ? 'bg-blue-600 text-white font-bold shadow-md shadow-blue-600/30'
-                    : 'text-slate-300 hover:bg-[#0e1628] hover:text-white border border-transparent hover:border-slate-800'
+                    ? 'bg-blue-600 text-white font-bold shadow-md shadow-slate-900/5'
+                    : 'text-slate-700 hover:bg-slate-50 hover:text-slate-950 border border-transparent hover:border-slate-200'
                 }`}
               >
                 <div className="text-xs font-semibold">{item.name}</div>
-                <div className={`text-[10px] mt-0.5 ${selectedId === item.id ? 'text-blue-200' : 'text-slate-500'}`}>
+                <div className={`text-[10px] mt-0.5 ${selectedId === item.id ? 'text-blue-800' : 'text-slate-600'}`}>
                   {item.category}
                 </div>
               </button>
@@ -79,43 +70,43 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
         </div>
 
         {/* Right Deep Dive Explanation View */}
-        <div className="flex-1 flex flex-col bg-[#0b101d] overflow-y-auto">
+        <div className="flex-1 flex flex-col bg-white overflow-y-auto">
           {/* Modal Header */}
-          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[#1e293b] bg-[#0e1628] sticky top-0 z-10">
+          <div className="flex items-center justify-between p-4 sm:p-5 border-b border-slate-200 bg-slate-50 sticky top-0 z-10">
             <div>
-              <span className="text-[11px] font-bold text-blue-400 uppercase tracking-wider">{concept.category}</span>
-              <h2 className="text-lg sm:text-xl font-black text-white">{concept.name}</h2>
+              <span className="text-[11px] font-bold text-blue-700 uppercase tracking-wider">{concept.category}</span>
+              <h2 className="text-lg sm:text-xl font-black text-slate-950">{concept.name}</h2>
             </div>
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+              className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
 
           {/* Modal Body */}
-          <div className="p-5 sm:p-6 space-y-6 text-sm leading-relaxed text-slate-300">
+          <div className="p-5 sm:p-6 space-y-6 text-sm leading-relaxed text-slate-700">
             {/* Summary Callout */}
-            <div className="p-4 rounded-xl bg-blue-950/20 border border-blue-800/40 text-blue-200 font-medium text-xs sm:text-sm">
+            <div className="p-4 rounded-xl bg-blue-50 border border-blue-300 text-blue-800 font-medium text-xs sm:text-sm">
               {concept.summary}
             </div>
 
             {/* Model Visualization Card */}
-            <div className="p-4 rounded-xl bg-[#080d18] border border-[#1e293b] space-y-3 shadow-inner">
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3 shadow-inner">
               <div className="flex items-center justify-between flex-wrap gap-2">
-                <span className="font-bold text-slate-200 text-xs flex items-center gap-1.5">
-                  <Sparkles className="w-4 h-4 text-amber-400" /> Algorithmic Structure Model
+                <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                  <Sparkles className="w-4 h-4 text-amber-800" /> Algorithmic Structure Model
                 </span>
 
                 <div className="flex items-center gap-2">
-                  <div className="flex bg-[#0e1628] p-0.5 rounded-lg border border-slate-800 text-[10px]">
+                  <div className="flex bg-slate-50 p-0.5 rounded-lg border border-slate-200 text-[10px]">
                     <button
                       onClick={() => setDirectionMode('BULLISH')}
                       className={`px-2 py-0.5 rounded-md font-semibold transition-all flex items-center gap-1 ${
                         directionMode === 'BULLISH'
-                          ? 'bg-emerald-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-emerald-700 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-950'
                       }`}
                     >
                       <TrendingUp className="w-3 h-3" /> Bullish
@@ -124,22 +115,22 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
                       onClick={() => setDirectionMode('BEARISH')}
                       className={`px-2 py-0.5 rounded-md font-semibold transition-all flex items-center gap-1 ${
                         directionMode === 'BEARISH'
-                          ? 'bg-rose-600 text-white shadow-sm'
-                          : 'text-slate-400 hover:text-white'
+                          ? 'bg-rose-700 text-white shadow-sm'
+                          : 'text-slate-600 hover:text-slate-950'
                       }`}
                     >
                       <TrendingDown className="w-3 h-3" /> Bearish
                     </button>
                   </div>
 
-                  <span className="text-[10px] text-blue-400 font-mono font-bold bg-blue-950/60 px-2 py-0.5 rounded border border-blue-800/40">
+                  <span className="text-[10px] text-blue-700 font-mono font-bold bg-blue-100 px-2 py-0.5 rounded border border-blue-300">
                     CANONICAL SMC
                   </span>
                 </div>
               </div>
 
               {/* Dynamic SVG Diagram Box */}
-              <div className="w-full min-h-[220px] bg-[#060a14] rounded-xl border border-slate-800 flex items-center justify-center p-3 overflow-x-auto">
+              <div className="w-full min-h-[220px] bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-center p-3 overflow-x-auto">
                 {/* 1. BOS (Break of Structure) */}
                 {concept.id === 'bos' && (
                   <svg width="500" height="190" viewBox="0 0 500 190" className="w-full max-w-[500px] select-none">
@@ -513,123 +504,123 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
               </div>
 
               {/* Step Sequence Breakdown */}
-              <div className="p-3 rounded-lg bg-[#0e1628] border border-slate-800 text-xs">
-                <span className="text-slate-400 font-bold block mb-1.5 flex items-center gap-1">
-                  <Activity className="w-3.5 h-3.5 text-blue-400" /> Structural Sequence Checklist:
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs">
+                <span className="text-slate-600 font-bold block mb-1.5 flex items-center gap-1">
+                  <Activity className="w-3.5 h-3.5 text-blue-700" /> Structural Sequence Checklist:
                 </span>
                 {concept.id === 'mss' && (
                   <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-rose-400 block">1. Prior Trend</strong>
-                      <span className="text-slate-400">Clear swing sequence</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-rose-700 block">1. Prior Trend</strong>
+                      <span className="text-slate-600">Clear swing sequence</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-amber-400 block">2. Liquidity Sweep</strong>
-                      <span className="text-slate-400">Stop run on key pool</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-amber-800 block">2. Liquidity Sweep</strong>
+                      <span className="text-slate-600">Stop run on key pool</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">3. Displacement</strong>
-                      <span className="text-slate-400">Energy & +FVG created</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">3. Displacement</strong>
+                      <span className="text-slate-600">Energy & +FVG created</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-blue-400 block">4. Shift Confirmed</strong>
-                      <span className="text-slate-400">Body close past LH/HL</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-blue-700 block">4. Shift Confirmed</strong>
+                      <span className="text-slate-600">Body close past LH/HL</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'premium_discount' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-rose-400 block">Premium (&gt;50%)</strong>
-                      <span className="text-slate-400">Short entries & profit targets</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-rose-700 block">Premium (&gt;50%)</strong>
+                      <span className="text-slate-600">Short entries & profit targets</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-blue-400 block">Equilibrium (50%)</strong>
-                      <span className="text-slate-400">Fair value midpoint anchor</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-blue-700 block">Equilibrium (50%)</strong>
+                      <span className="text-slate-600">Fair value midpoint anchor</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">Discount (&lt;50%)</strong>
-                      <span className="text-slate-400">Long entries & accumulation</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">Discount (&lt;50%)</strong>
+                      <span className="text-slate-600">Long entries & accumulation</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'bos' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-blue-400 block">1. Confirmed Pivot</strong>
-                      <span className="text-slate-400">Established Swing High/Low</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-blue-700 block">1. Confirmed Pivot</strong>
+                      <span className="text-slate-600">Established Swing High/Low</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">2. Trend Expansion</strong>
-                      <span className="text-slate-400">Push in dominant trend</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">2. Trend Expansion</strong>
+                      <span className="text-slate-600">Push in dominant trend</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-purple-400 block">3. Body Close</strong>
-                      <span className="text-slate-400">Confirmed new extreme</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-purple-700 block">3. Body Close</strong>
+                      <span className="text-slate-600">Confirmed new extreme</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'choch' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-rose-400 block">1. Maturing Trend</strong>
-                      <span className="text-slate-400">Extended HH/HL or LH/LL</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-rose-700 block">1. Maturing Trend</strong>
+                      <span className="text-slate-600">Extended HH/HL or LH/LL</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-amber-400 block">2. Counter Break</strong>
-                      <span className="text-slate-400">First break of last HL/LH</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-amber-800 block">2. Counter Break</strong>
+                      <span className="text-slate-600">First break of last HL/LH</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">3. Order Flow Shift</strong>
-                      <span className="text-slate-400">Reversal alert initiated</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">3. Order Flow Shift</strong>
+                      <span className="text-slate-600">Reversal alert initiated</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'fvg' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-blue-400 block">1. Candle 1 Wick</strong>
-                      <span className="text-slate-400">Starting boundary anchor</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-blue-700 block">1. Candle 1 Wick</strong>
+                      <span className="text-slate-600">Starting boundary anchor</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">2. Candle 2 Surge</strong>
-                      <span className="text-slate-400">Aggressive displacement</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">2. Candle 2 Surge</strong>
+                      <span className="text-slate-600">Aggressive displacement</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-amber-400 block">3. Candle 3 Gap</strong>
-                      <span className="text-slate-400">Unbalanced void created</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-amber-800 block">3. Candle 3 Gap</strong>
+                      <span className="text-slate-600">Unbalanced void created</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'orderblock' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-purple-400 block">1. Origin Candle</strong>
-                      <span className="text-slate-400">Last opposing position</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-purple-700 block">1. Origin Candle</strong>
+                      <span className="text-slate-600">Last opposing position</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">2. Displacement Break</strong>
-                      <span className="text-slate-400">BOS or MSS created</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">2. Displacement Break</strong>
+                      <span className="text-slate-600">BOS or MSS created</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-blue-400 block">3. Unmitigated Retest</strong>
-                      <span className="text-slate-400">Institutional defense entry</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-blue-700 block">3. Unmitigated Retest</strong>
+                      <span className="text-slate-600">Institutional defense entry</span>
                     </div>
                   </div>
                 )}
                 {concept.id === 'liquidity_sweep' && (
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-[11px]">
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-amber-400 block">1. Equal Highs/Lows</strong>
-                      <span className="text-slate-400">Obvious retail stop clusters</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-amber-800 block">1. Equal Highs/Lows</strong>
+                      <span className="text-slate-600">Obvious retail stop clusters</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-rose-400 block">2. Wick Penetration</strong>
-                      <span className="text-slate-400">Stop loss liquidity triggered</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-rose-700 block">2. Wick Penetration</strong>
+                      <span className="text-slate-600">Stop loss liquidity triggered</span>
                     </div>
-                    <div className="p-2 rounded bg-black/40 border border-slate-800">
-                      <strong className="text-emerald-400 block">3. Reclaim & Reverse</strong>
-                      <span className="text-slate-400">Fast close back in range</span>
+                    <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                      <strong className="text-emerald-700 block">3. Reclaim & Reverse</strong>
+                      <span className="text-slate-600">Fast close back in range</span>
                     </div>
                   </div>
                 )}
@@ -638,30 +629,30 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
 
             {/* Detailed Explanation */}
             <div>
-              <h4 className="font-bold text-white text-sm mb-2">Institutional Mechanics</h4>
-              <p className="text-slate-300">{concept.detailedExplanation}</p>
+              <h4 className="font-bold text-slate-950 text-sm mb-2">Institutional Mechanics</h4>
+              <p className="text-slate-700">{concept.detailedExplanation}</p>
             </div>
 
             {/* Mathematical / Algorithmic Formula */}
-            <div className="p-3.5 rounded-xl bg-[#090f1d] border border-[#1f2d4e] space-y-1">
-              <span className="font-bold text-slate-200 text-xs flex items-center gap-1.5">
-                <Binary className="w-3.5 h-3.5 text-blue-400" /> Algorithmic Detection Rule:
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
+              <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                <Binary className="w-3.5 h-3.5 text-blue-700" /> Algorithmic Detection Rule:
               </span>
-              <p className="font-mono text-xs text-blue-300">{concept.detectionFormula}</p>
+              <p className="font-mono text-xs text-blue-700">{concept.detectionFormula}</p>
             </div>
 
             {/* Trading & Execution Rules */}
             <div>
-              <h4 className="font-bold text-white text-sm mb-2 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" /> Key Trading Rules
+              <h4 className="font-bold text-slate-950 text-sm mb-2 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" /> Key Trading Rules
               </h4>
               <div className="space-y-1.5">
                 {concept.tradingRules.map((rule, i) => (
-                  <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-[#0e1628] border border-slate-800">
-                    <span className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-xs shrink-0">
+                  <div key={i} className="flex items-start gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200">
+                    <span className="w-5 h-5 rounded-full bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-xs shrink-0">
                       {i + 1}
                     </span>
-                    <span className="text-slate-300 text-xs">{rule}</span>
+                    <span className="text-slate-700 text-xs">{rule}</span>
                   </div>
                 ))}
               </div>
@@ -669,21 +660,21 @@ export function EducationalModal({ isOpen, onClose, initialConceptId }: Educatio
 
             {/* Invalidation Rules & Traps */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-xl bg-rose-950/20 border border-rose-800/40 text-rose-300 space-y-2">
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-rose-700 space-y-2">
                 <div className="flex items-center gap-1.5 font-bold text-xs">
-                  <ShieldAlert className="w-4 h-4 text-rose-400" /> Invalidation Conditions
+                  <ShieldAlert className="w-4 h-4 text-rose-700" /> Invalidation Conditions
                 </div>
                 {concept.invalidationRules.map((inv, i) => (
-                  <p key={i} className="text-slate-300 text-xs pl-2">• {inv}</p>
+                  <p key={i} className="text-slate-700 text-xs pl-2">• {inv}</p>
                 ))}
               </div>
 
-              <div className="p-3.5 rounded-xl bg-amber-950/20 border border-amber-800/40 text-amber-300 space-y-2">
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-amber-800 space-y-2">
                 <div className="flex items-center gap-1.5 font-bold text-xs">
-                  <AlertTriangle className="w-4 h-4 text-amber-400" /> Common Retail Pitfalls
+                  <AlertTriangle className="w-4 h-4 text-amber-800" /> Common Retail Pitfalls
                 </div>
                 {concept.commonMistakes.map((mistake, i) => (
-                  <p key={i} className="text-slate-300 text-xs pl-2">• {mistake}</p>
+                  <p key={i} className="text-slate-700 text-xs pl-2">• {mistake}</p>
                 ))}
               </div>
             </div>

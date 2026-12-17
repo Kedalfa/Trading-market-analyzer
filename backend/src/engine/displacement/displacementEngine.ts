@@ -51,22 +51,22 @@ export function detectDisplacements(
   } = options;
 
   const displacements: DisplacementMove[] = [];
-  if (candles.length < atrPeriod + 2) return displacements;
+  if (candles.length <= atrPeriod) return displacements;
 
   const atrs = calculateATR(candles, atrPeriod);
 
-  let i = 0;
+  let i = atrPeriod;
   while (i < candles.length) {
     const c = candles[i];
-    const atr = atrs[i] || (c.high - c.low);
+    const atr = atrs[i - 1];
     const range = c.high - c.low;
     const body = Math.abs(c.close - c.open);
     const bodyRatio = range > 0 ? body / range : 0;
     const isBullish = c.close > c.open;
 
     // Check if single candle satisfies displacement criteria
-    if (range >= atr * atrMultiplierThreshold && bodyRatio >= bodyRatioThreshold) {
-      let startIndex = i;
+    if (atr > 0 && range >= atr * atrMultiplierThreshold && bodyRatio >= bodyRatioThreshold) {
+      const startIndex = i;
       let endIndex = i;
       let consecutive = 1;
       let totalBody = body;

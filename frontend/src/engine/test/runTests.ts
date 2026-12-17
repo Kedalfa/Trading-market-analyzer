@@ -1,4 +1,5 @@
-import { Candle, Instrument } from '../../types/market';
+import assert from 'node:assert/strict';
+import { Candle } from '../../types/market';
 import { detectSwingPoints } from '../structure/swingDetector';
 import { analyzeMarketStructure } from '../structure/marketStructureEngine';
 import { detectLiquidityPools } from '../liquidity/liquidityEngine';
@@ -52,12 +53,13 @@ function createMockCandles(): Candle[] {
 function runVerification() {
   console.log('--- RUNNING DETERMINISTIC SMC ENGINE VERIFICATIONS ---');
   const candles = createMockCandles();
-  const inst = SUPPORTED_INSTRUMENTS[0]; // EUR/USD
+  const inst = SUPPORTED_INSTRUMENTS.find(item => item.id === 'EURUSD');
+  assert.ok(inst, 'EUR/USD must be registered');
 
   // 1. Swings
   const swings = detectSwingPoints(candles, { leftBars: 2, rightBars: 2, timeframe: '15M' });
   console.log(`✓ Swing Detection: Found ${swings.length} confirmed swing points.`);
-  console.assert(swings.length >= 2, 'Must detect swing points');
+  assert.ok(swings.length >= 2, 'Must detect swing points');
 
   // 2. Market Structure (BOS / MSS)
   const struct = analyzeMarketStructure(candles, '15M', {
@@ -98,7 +100,8 @@ function runVerification() {
     minRiskRewardRatio: 2.0
   });
   console.log(`✓ Risk Service: Position lots = ${calc.lotSize}, R:R = ${calc.riskRewardRatio}R, Risk = $${calc.riskAmountDollars}`);
-  console.assert(calc.riskRewardRatio === 2.0, 'Risk Reward must be 2.0');
+  assert.equal(calc.lotSize, 0.2);
+  assert.ok(calc.riskRewardRatio === 2.0, 'Risk Reward must be 2.0');
 
   console.log('--- ALL DETERMINISTIC VERIFICATIONS PASSED SUCCESSFULLY ---');
 }

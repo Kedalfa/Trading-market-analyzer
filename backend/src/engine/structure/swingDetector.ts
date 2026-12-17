@@ -82,12 +82,12 @@ export function detectSwingPoints(
 
   for (const swing of swings) {
     if (swing.type === 'HIGH') {
-      if (lastHigh) {
+      if (lastHigh && swing.price !== lastHigh.price) {
         swing.subType = swing.price > lastHigh.price ? 'HH' : 'LH';
       }
       lastHigh = swing;
     } else {
-      if (lastLow) {
+      if (lastLow && swing.price !== lastLow.price) {
         swing.subType = swing.price > lastLow.price ? 'HL' : 'LL';
       }
       lastLow = swing;
