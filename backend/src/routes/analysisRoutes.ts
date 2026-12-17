@@ -202,6 +202,11 @@ router.post('/', async (req: Request, res: Response) => {
       });
     }
 
+    for (const target of [body.takeProfit1, body.takeProfit2, body.takeProfit3]) {
+      if (target == null) continue;
+      const extra = validateTradeSetup({ ...body, instrumentId: body.instrumentId || body.symbol, targetPrice: target });
+      if (!extra.isValid) return res.status(400).json({ success: false, error: extra.rejectionReason });
+    }
     const initialOutcome = body.outcome || {
       status: 'OPEN',
       monitoringStatus: 'Active Monitoring Initialized',

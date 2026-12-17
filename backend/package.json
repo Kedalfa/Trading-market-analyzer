@@ -7,7 +7,8 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "seed": "tsx src/services/instrumentSeedService.ts"
+    "seed": "tsx src/services/instrumentSeedService.ts",
+    "backtest": "tsx src/backtest/report.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",
@@ -16,12 +17,14 @@
     "mongoose": "^8.5.1",
     "node-cache": "^5.1.2",
     "node-fetch": "^3.3.2",
+    "ws": "^8.23.3",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^4.17.21",
     "@types/node": "^20.14.10",
+    "@types/ws": "^8.18.2",
     "tsx": "^4.16.2",
     "typescript": "^5.5.3"
   }

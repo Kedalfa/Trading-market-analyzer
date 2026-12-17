@@ -21,7 +21,7 @@ export async function seedInstruments(): Promise<void> {
       existing.pipSize = inst.pipSize;
       existing.tickSize = inst.tickSize;
       existing.defaultTimeframe = inst.defaultTimeframe;
-      existing.provider = inst.provider as 'binance' | 'yahoo' | 'custom';
+      existing.provider = inst.provider as 'binance' | 'deriv' | 'yahoo' | 'custom';
       existing.isActive = inst.isActive;
       await existing.save();
       updated++;

@@ -8,6 +8,8 @@ import { config } from '../config/config';
 import { getInstrumentMapping, resolveExnessSymbol } from '../config/instrumentRegistry';
 import { getExnessAccountInfo, fetchExnessQuote } from './exnessService';
 
+import { validateTradeSetup } from './tradeSetupValidator';
+
 export interface SMCTradeExecutionRequest {
   analysisId?: string;
   instrumentId: string;
@@ -96,7 +98,14 @@ export async function executeExnessTrade(
   req: SMCTradeExecutionRequest
 ): Promise<ExnessExecutionResult> {
   const mapping = getInstrumentMapping(req.instrumentId);
-  if (!mapping) {
+  const checkAt = (entryPrice: number, currentPrice: number) => mapping && validateTradeSetup({
+    symbol: mapping.displaySymbol, instrumentId: mapping.id,
+    direction: req.direction === 'BUY' ? 'BULLISH' : req.direction === 'SELL' ? 'BEARISH' : req.direction,
+    entryPrice, currentPrice,
+    stopLossPrice: req.stopLoss, targetPrice: req.takeProfit1,
+  });
+  const check = checkAt(req.entryPrice, req.entryPrice);
+  if (!mapping || !check?.isValid) {
     return {
       success: false,
       symbol: req.instrumentId,
@@ -107,7 +116,7 @@ export async function executeExnessTrade(
       takeProfit: req.takeProfit1,
       riskAmount: 0,
       status: 'REJECTED',
-      message: `Unknown instrument ID: ${req.instrumentId}`,
+      message: check?.rejectionReason ?? `Unknown instrument ID: ${req.instrumentId}`,
       timestamp: new Date().toISOString(),
     };
   }
@@ -120,7 +129,7 @@ export async function executeExnessTrade(
   const effectiveEquity = accountInfo.equity > 0 ? accountInfo.equity : 1000;
   const riskPercent = req.riskPercent || config.exness.maxRiskPercent || 1.0;
 
-  const { lotSize, riskAmount } = calculateExnessLotSize(
+  let { lotSize, riskAmount } = calculateExnessLotSize(
     effectiveEquity,
     riskPercent,
     req.entryPrice,
@@ -153,9 +162,12 @@ export async function executeExnessTrade(
   try {
     // 2. Fetch latest quote to choose Market vs Limit order
     const liveQuote = await fetchExnessQuote(req.instrumentId);
-    const currentPrice = liveQuote?.price || req.entryPrice;
+    if (!liveQuote || Date.now() - liveQuote.timestamp > 15000) {
+      throw new Error('A fresh executable quote is required to recheck the planned price levels.');
+    }
+    const currentPrice = isBuy ? liveQuote.ask : liveQuote.bid;
 
-    let orderType = req.orderType || 'AUTO';
+    const orderType = req.orderType || 'AUTO';
     let metaApiActionType = isBuy ? 'ORDER_TYPE_BUY' : 'ORDER_TYPE_SELL';
 
     if (orderType === 'AUTO') {
@@ -170,11 +182,21 @@ export async function executeExnessTrade(
       }
     }
 
+    const pending = metaApiActionType.includes('LIMIT') || metaApiActionType.includes('STOP');
+    const effectiveEntry = pending ? req.entryPrice : currentPrice;
+    const liveCheck = checkAt(effectiveEntry, currentPrice);
+    if (!liveCheck?.isValid) throw new Error(liveCheck?.rejectionReason ?? 'Price levels are no longer valid.');
+    if (!pending) {
+      ({ lotSize, riskAmount } = calculateExnessLotSize(
+        effectiveEquity, riskPercent, effectiveEntry, req.stopLoss, mapping.pipSize
+      ));
+    }
+
     const payload = {
       actionType: metaApiActionType,
       symbol: exnessSymbol,
       volume: lotSize,
-      openPrice: metaApiActionType.includes('LIMIT') || metaApiActionType.includes('STOP') ? req.entryPrice : undefined,
+      openPrice: pending ? effectiveEntry : undefined,
       stopLoss: req.stopLoss,
       takeProfit: req.takeProfit1,
       comment: req.comment || `SMC-${req.analysisId?.slice(-6) || 'Auto'}`,
@@ -202,7 +224,7 @@ export async function executeExnessTrade(
         symbol: exnessSymbol,
         type: metaApiActionType,
         volume: lotSize,
-        openPrice: req.entryPrice,
+        openPrice: effectiveEntry,
         stopLoss: req.stopLoss,
         takeProfit: req.takeProfit1,
         riskAmount,
@@ -216,7 +238,7 @@ export async function executeExnessTrade(
         symbol: exnessSymbol,
         type: metaApiActionType,
         volume: lotSize,
-        openPrice: req.entryPrice,
+        openPrice: effectiveEntry,
         stopLoss: req.stopLoss,
         takeProfit: req.takeProfit1,
         riskAmount,
@@ -236,7 +258,7 @@ export async function executeExnessTrade(
       takeProfit: req.takeProfit1,
       riskAmount,
       status: 'REJECTED',
-      message: `Network/Gateway error during Exness execution: ${err.message}`,
+      message: `Order not submitted: ${err.message}`,
       timestamp: new Date().toISOString(),
     };
   }

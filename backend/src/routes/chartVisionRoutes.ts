@@ -1,32 +1,16 @@
-import { Router, Request, Response } from 'express';
-import { analyzeScreenshotImage } from '../services/chartVisionService';
+import { Router } from 'express';
 
 const router = Router();
 
-/**
- * POST /api/chart-vision/analyze
- * Analyzes uploaded screenshot in complete isolation from live market feeds
- */
-router.post('/analyze', async (req: Request, res: Response) => {
-  try {
-    const { imageBase64 } = req.body;
-
-    if (!imageBase64 || typeof imageBase64 !== 'string') {
-      return res.status(400).json({
-        success: false,
-        error: 'Missing or invalid imageBase64 payload.',
-      });
-    }
-
-    const result = await analyzeScreenshotImage(imageBase64);
-    res.json({ success: true, data: result });
-  } catch (err: any) {
-    console.error('[ChartVision] Error analyzing screenshot:', err);
-    res.status(500).json({
-      success: false,
-      error: 'Chart Vision analysis engine encountered an error while processing the screenshot.',
-    });
+// A file digest cannot establish price levels, symbols, or trend direction.
+router.post('/analyze', (req, res) => {
+  if (typeof req.body?.imageBase64 !== 'string' || !req.body.imageBase64) {
+    return res.status(400).json({ success: false, error: 'Missing or invalid imageBase64 payload.' });
   }
+  return res.status(503).json({
+    success: false,
+    error: 'Screenshot analysis is unavailable. No image analysis provider is configured.',
+  });
 });
 
 export default router;

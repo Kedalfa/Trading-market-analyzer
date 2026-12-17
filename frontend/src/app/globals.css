@@ -2,10 +2,11 @@
 
 @layer base {
   :root {
-    --background: #090d16;
-    --surface: #0e1526;
-    --surface-elevated: #151f38;
-    --surface-border: #1f2d4e;
+    color-scheme: light;
+    --background: #f6f8fc;
+    --surface: #ffffff;
+    --surface-elevated: #f8fafc;
+    --surface-border: #dce4ef;
     --primary: #3b82f6;
     --primary-glow: rgba(59, 130, 246, 0.25);
     --bullish: #10b981;
@@ -15,8 +16,8 @@
     --warning: #f59e0b;
     --purple: #8b5cf6;
     --cyan: #06b6d4;
-    --text-main: #f1f5f9;
-    --text-muted: #94a3b8;
+    --text-main: #0f172a;
+    --text-muted: #52627a;
   }
 
   body {
@@ -33,18 +34,18 @@
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #090d16;
+  background: #f6f8fc;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1f2d4e;
+  background: #dce4ef;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: #94a3b8;
 }
 
 .terminal-panel {
-  background: linear-gradient(180deg, rgba(14, 21, 38, 0.95) 0%, rgba(9, 13, 22, 0.98) 100%);
+  background: var(--surface);
   border: 1px solid var(--surface-border);
   backdrop-filter: blur(12px);
 }

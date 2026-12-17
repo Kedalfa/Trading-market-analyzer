@@ -82,6 +82,7 @@ async function runStaleEntryTest() {
   await evaluateAnalysisOutcome(originalSetup, movingAwayBars, { price: 4380.00, bid: 4379.99, ask: 4380.00 });
 
   // ──────────────────────────────────────────────────────────────────────────
+  assert(originalSetup.outcome.status === 'INVALIDATED', 'Target reached cancels order before retracement');
   // STEP 4 & 5: Structural thesis broken / expired -> Confirm it becomes INVALIDATED
   // ──────────────────────────────────────────────────────────────────────────
   console.log('\nStep 4 & 5: Evaluating pre-entry structural invalidation...');

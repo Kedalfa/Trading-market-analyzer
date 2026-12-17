@@ -23,7 +23,7 @@ export interface AlertDispatchParams {
   entryTop: number;
   entryBottom: number;
   stopLoss: number;
-  target1: number;
+  target1?: number;
   target2: number;
   target3?: number;
   invalidation: number;
@@ -36,10 +36,9 @@ class TelegramAlertDispatcher {
    */
   public async dispatchNewSetupAlert(params: AlertDispatchParams): Promise<void> {
     const isBull = params.direction === 'BULLISH';
-    const isForex = params.symbol.length === 6 && !params.symbol.includes('USDT');
-    const decimals = isForex ? 5 : 2;
-
-    const symClean = params.symbol.replace('/', '').toUpperCase();
+    const mapping = getInstrumentMapping(params.symbol);
+    const decimals = mapping ? Math.round(-Math.log10(mapping.tickSize)) : 2;
+    const symClean = mapping?.id ?? params.symbol.replace('/', '').toUpperCase();
     const now = new Date();
     const users = await TelegramUser.find({
       isConnected: true,
@@ -67,7 +66,7 @@ class TelegramAlertDispatcher {
     // Build Clean Formatted HTML Message (Zero raw JSON / code)
     const message = `🔥 <b>HIGH-QUALITY SMC SETUP</b>\n\n` +
       `<b>${escapeHtml(params.symbol)}</b> — Potential <b>${params.direction}</b> Scenario\n` +
-      `<code>Setup ID: ${params.setupId}</code>\n` +
+      `<code>Setup ID: ${escapeHtml(params.setupId)}</code>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `📊 <b>MARKET STRUCTURE</b>\n` +
       `• <b>HTF:</b> ${escapeHtml(params.analysis.marketOverview.htfBias)}\n` +
@@ -79,17 +78,17 @@ class TelegramAlertDispatcher {
       `🛑 <b>STOP LOSS:</b> <code>${params.stopLoss.toFixed(decimals)}</code>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n` +
       `🎯 <b>TAKE PROFITS:</b>\n` +
-      `• <b>TP1</b> (Partial): <code>${params.target1.toFixed(decimals)}</code>\n` +
-      `• <b>TP2</b> (Primary): <code>${params.target2.toFixed(decimals)}</code>\n` +
+      (params.target1 ? `• <b>TP1</b> (Partial): <code>${params.target1.toFixed(decimals)}</code>\n` : '') +
+      `• <b>Target</b> (Primary): <code>${params.target2.toFixed(decimals)}</code>\n` +
       (params.target3 ? `• <b>TP3</b> (Runner): <code>${params.target3.toFixed(decimals)}</code>\n` : '') +
       `━━━━━━━━━━━━━━━━━━━━\n` +
-      `📐 <b>RISK : REWARD (TP2):</b> <code>1 : ${params.riskReward.toFixed(1)}R</code>\n` +
+      `📐 <b>RISK : REWARD:</b> <code>1 : ${params.riskReward.toFixed(2)}R</code>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `🧠 <b>STRUCTURAL EVIDENCE</b>\n` +
       `${evidenceLines}\n\n` +
       `📰 <b>MACRO / NEWS:</b> <i>${newsNote}</i>\n` +
       `🕐 <b>SESSION:</b> <i>${sessionNote}</i>\n\n` +
-      `⚠️ <b>INVALIDATION:</b> <i>Price confirmed close beyond <code>${params.invalidation.toFixed(decimals)}</code></i>\n` +
+      `⚠️ <b>INVALIDATION:</b> <i>Price touches or crosses <code>${params.invalidation.toFixed(decimals)}</code></i>\n` +
       `━━━━━━━━━━━━━━━━━━━━\n\n` +
       `⭐ <b>Quality:</b> Grade ${grade} (${params.analysis.setupQuality.totalScore}/100)\n` +
       `<b>Status:</b> 🟢 Active Monitoring`;
@@ -148,23 +147,15 @@ class TelegramAlertDispatcher {
     const entry = analysisDoc?.entryPrice;
     const stop = analysisDoc?.stopLossPrice;
     const target = analysisDoc?.targetPrice;
-    const rr = analysisDoc?.riskRewardRatio ? Number(analysisDoc.riskRewardRatio).toFixed(1) : '2.0';
+    const rr = analysisDoc?.riskRewardRatio ? Number(analysisDoc.riskRewardRatio).toFixed(2) : '—';
 
     if (alertType === 'TP_HIT' || alertType === 'TP1' || alertType === 'TP2' || alertType === 'TP3') {
-      // Determine which TP level was hit and its exact price
-      const tpLevel = alertType === 'TP1' ? 'TP1'
-        : alertType === 'TP2' ? 'TP2'
-        : alertType === 'TP3' ? 'TP3'
-        : 'TP1'; // TP_HIT without level = TP1
-
-      // Read the exact TP prices persisted in the analysis document
-      const tp1 = analysisDoc?.takeProfit1 || analysisDoc?.targetPrice;
-      const tp2 = analysisDoc?.takeProfit2 || analysisDoc?.targetPrice;
-      const tp3 = analysisDoc?.takeProfit3;
-
-      const hitPrice = tpLevel === 'TP3' ? tp3
-        : tpLevel === 'TP2' ? tp2
-        : tp1;
+      const tpLevel = alertType === 'TP_HIT' ? 'Target' : alertType;
+      const hitPrice = tpLevel === 'TP3' ? analysisDoc?.takeProfit3
+        : tpLevel === 'TP1' ? analysisDoc?.takeProfit1 ?? target
+        : tpLevel === 'TP2' ? analysisDoc?.takeProfit2 ?? target : target;
+      const hitRatio = hitPrice != null && entry != null && stop != null && entry !== stop
+        ? Math.abs((hitPrice - entry) / (entry - stop)).toFixed(2) : undefined;
 
       return (
         `🎯 <b>${tpLevel} HIT</b>\n\n` +
@@ -172,9 +163,8 @@ class TelegramAlertDispatcher {
         (hitPrice != null ? `<b>${tpLevel} Price:</b> <code>${hitPrice}</code>\n` : '') +
         (entry != null ? `<b>Entry:</b> <code>${entry}</code>\n` : '') +
         (observedPrice != null ? `<b>Exit Price:</b> <code>${observedPrice}</code>\n` : '') +
-        `Price reached the ${tpLevel} target level with verified structural execution.\n\n` +
-        `<b>Result:</b> ${tpLevel} Hit (+${rr}R)\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        (hitRatio ? `<b>Planned reward at this level:</b> ${hitRatio}R\n` : '') +
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
@@ -187,7 +177,7 @@ class TelegramAlertDispatcher {
         (observedPrice != null ? `<b>Exit Price:</b> <code>${observedPrice}</code>\n` : '') +
         `Price reached the stop loss protection level.\n\n` +
         `<b>Result:</b> Stopped Out (-1.0R)\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
@@ -200,7 +190,7 @@ class TelegramAlertDispatcher {
         (observedPrice != null ? `<b>Observed Price:</b> <code>${observedPrice}</code>\n` : '') +
         `Price closed beyond the structural invalidation boundary.\n\n` +
         `<b>Result:</b> Invalidated (0.0R)\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
@@ -210,7 +200,7 @@ class TelegramAlertDispatcher {
         `<b>${escapeHtml(symbol)}</b> — <b>${dirLabel}</b>\n\n` +
         `The maximum 72-hour validity window elapsed without reaching entry/target.\n\n` +
         `<b>Result:</b> Expired (0.0R)\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
@@ -238,7 +228,7 @@ class TelegramAlertDispatcher {
         (tp3 != null ? `<b>TP3:</b> <code>${tp3}</code>\n` : '') +
         `<b>R:R:</b> ${rr}R\n\n` +
         `Setup is approaching the entry zone.\n\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
@@ -258,13 +248,13 @@ class TelegramAlertDispatcher {
         (tp3 != null ? `<b>TP3:</b> <code>${tp3}</code>\n` : '') +
         `<b>R:R:</b> ${rr}R\n\n` +
         `Trade is now active.\n\n` +
-        `<b>Setup ID:</b> <code>${setupId}</code>`
+        `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>`
       );
     }
 
     return (
       `🔔 <b>SMC ALERT: ${escapeHtml(symbol)}</b>\n\n` +
-      `<b>Setup ID:</b> <code>${setupId}</code>\n` +
+      `<b>Setup ID:</b> <code>${escapeHtml(setupId)}</code>\n` +
       (observedPrice != null ? `<b>Observed Price:</b> <code>${observedPrice}</code>\n` : '') +
       `<b>Timestamp:</b> ${new Date().toUTCString()}`
     );
@@ -282,7 +272,7 @@ class TelegramAlertDispatcher {
     observedPrice?: number,
     analysisDoc?: any
   ): Promise<void> {
-    const symClean = symbol.replace('/', '').toUpperCase();
+    const symClean = getInstrumentMapping(symbol)?.id ?? symbol.replace('/', '').toUpperCase();
     const now = new Date();
     const users = await TelegramUser.find({
       isConnected: true,

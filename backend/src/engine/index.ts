@@ -1,4 +1,6 @@
-import { Candle, Instrument, MultiTimeframeSelection } from '../types/market';
+import { closedCandles } from './timeframes';
+export { closeTime, SETUP_BARS, CONTEXT_BARS } from './timeframes';
+import { Candle, Instrument } from '../types/market';
 import { MarketStructureResult } from '../types/structure';
 import { LiquidityPool, FairValueGap, OrderBlock, DealingRange, DisplacementMove } from '../types/smc';
 import { SessionStatus } from '../types/session';
@@ -29,9 +31,18 @@ export interface FullSMCPipelineResult {
 export function runSMCPipeline(
   instrument: Instrument,
   candles: Candle[],
-  timeframe: string
+  timeframe: string,
+  calculationTimestamp = Date.now()
 ): FullSMCPipelineResult {
-  const calculationTimestamp = Date.now();
+  candles = closedCandles(candles, timeframe, calculationTimestamp, instrument.assetClass === 'indices');
+  for (const [i, c] of candles.entries()) {
+    if (!Number.isSafeInteger(c.timestamp) || c.timestamp <= 0 ||
+        (i > 0 && candles[i - 1].timestamp >= c.timestamp) ||
+        ![c.open, c.high, c.low, c.close].every(n => Number.isFinite(n) && n > 0) ||
+        c.high < Math.max(c.open, c.close) || c.low > Math.min(c.open, c.close)) {
+      throw new Error('Invalid or out-of-order candle at index ' + i);
+    }
+  }
   const lastPrice = candles.length > 0 ? candles[candles.length - 1].close : 0;
 
   // 1. Deterministic Market Structure
@@ -50,11 +61,17 @@ export function runSMCPipeline(
   const displacements = detectDisplacements(candles, {
     atrPeriod: 14,
     bodyRatioThreshold: 0.58,
-    atrMultiplierThreshold: 1.3
+    atrMultiplierThreshold: 1.35
   });
 
   // 4. Fair Value Gaps
   const fairValueGaps = detectFairValueGaps(candles, displacements, { timeframe });
+
+  for (const move of displacements) {
+    move.associatedFVGIds = fairValueGaps
+      .filter(gap => gap.type === move.direction && gap.candle2Index >= move.startIndex && gap.candle2Index <= move.endIndex)
+      .map(gap => gap.id);
+  }
 
   // 5. Order Blocks & Breakers
   const orderBlocks = detectOrderBlocks(candles, displacements, structure.breaks, timeframe);
@@ -63,7 +80,7 @@ export function runSMCPipeline(
   const dealingRange = calculateDealingRange(candles, structure.swings, timeframe);
 
   // 7. Trading Sessions
-  const sessionStatus = getSessionStatus(candles);
+  const sessionStatus = getSessionStatus(candles, new Date(calculationTimestamp));
 
   return {
     instrument,

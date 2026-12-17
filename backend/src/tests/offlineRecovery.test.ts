@@ -185,6 +185,20 @@ async function runOfflineRecoveryTests() {
   assert(setup7.outcome.status === 'INVALIDATED', 'Test 7.1: Stale setup cleanly marked INVALIDATED upon reconnect');
   assert(setup7.outcome.invalidatedReason?.includes('SETUP_EXPIRED'), 'Test 7.2: Invalidation reason is SETUP_EXPIRED');
 
+  const timely = createMockAnalysis('RECOVERY-08-TIMELY', { savedAt: oldCreationDate });
+  const filledAt = Math.floor(oldCreationDate.getTime()/1000) + 900;
+  timely.outcome.lastProcessedBarTimestamp = filledAt - 900;
+  await evaluateAnalysisOutcome(timely, [
+    {timestamp:filledAt, open:1.086, high:1.087, low:1.0849, close:1.0859}
+  ], {price:1.086}, true);
+  assert(timely.outcome.status === 'ENTRY_REACHED', 'Historical fill survives entry deadline');
+  await evaluateAnalysisOutcome(timely, [], {price:1.086}, true);
+  assert(timely.outcome.status === 'ENTRY_REACHED', 'Active position cannot expire as waiting');
+  const spent = createMockAnalysis('RECOVERY-09-TARGET');
+  await evaluateAnalysisOutcome(spent, [], {price:1.091});
+  assert(spent.outcome.status === 'INVALIDATED' && spent.outcome.triggerPrice === spent.targetPrice,
+    'Live target before entry immediately invalidates pending setup');
+
   // Clean up test documents
   await Analysis.deleteMany({ analysisId: { $regex: /^RECOVERY-/ } });
   await mongoose.disconnect();

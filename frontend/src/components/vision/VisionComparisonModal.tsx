@@ -1,17 +1,15 @@
 'use client';
 
+import Image from 'next/image';
 import React, { useState } from 'react';
 import { analyzeChartScreenshot, VisionAnalysisMode } from '@/services/visionService';
 import {
   VisionAnalysisResult,
-  VisionAnnotationItem,
-  VisionSetup,
+  VisionAnnotationItem
 } from '@/types/vision';
 import {
-  X, Upload, RefreshCw, Eye, Layers, CheckCircle2,
-  AlertTriangle, Shield, TrendingUp, Target, ArrowRight,
-  Info, Sparkles, Sliders, CheckSquare, Square, Zap,
-  FileImage, Clock, Compass, HelpCircle, Activity
+  X, Upload, RefreshCw, Eye, CheckCircle2,
+  AlertTriangle, Sparkles, CheckSquare, Square
 } from 'lucide-react';
 
 interface VisionComparisonModalProps {
@@ -48,7 +46,9 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
       reader.onloadend = () => {
         const base64 = reader.result as string;
         setImagePreview(base64);
-        runAnalysis(base64, 'FULL');
+        if (process.env.NEXT_PUBLIC_CHART_VISION_ENABLED === 'true') {
+          void runAnalysis(base64, 'FULL');
+        }
       };
       reader.readAsDataURL(file);
     }
@@ -92,64 +92,64 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
   }) || [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-3 sm:p-5 animate-fadeIn">
-      <div className="flex flex-col w-full max-w-6xl h-[94vh] bg-[#0b101d] border border-blue-500/30 rounded-2xl shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-md p-3 sm:p-5 animate-fadeIn">
+      <div className="flex flex-col w-full max-w-6xl h-[94vh] bg-white border border-blue-500/30 rounded-2xl shadow-sm overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1e293b] bg-[#0e1628]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-indigo-600/20 text-indigo-400 border border-indigo-500/30">
+            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-700 border border-indigo-500/30">
               <Eye className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-base font-bold text-white">Chart Vision — Isolated Screenshot Analysis</h2>
-                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                  PURE IMAGE PARSER
+                <h2 className="text-base font-bold text-slate-950">Chart Vision</h2>
+                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-500/30">
+                  PREVIEW ONLY
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
-                100% independent visual SMC extraction (No live terminal bleed or pre-configured values)
+              <p className="text-[11px] text-slate-600">
+                Images stay in your browser. Automated analysis is unavailable.
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors"
+            className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Screenshot Metadata Bar */}
-        <div className="flex flex-wrap items-center justify-between px-5 py-2 bg-[#080d19] border-b border-[#17223b] text-xs gap-2">
+        <div className="flex flex-wrap items-center justify-between px-5 py-2 bg-slate-50 border-b border-slate-200 text-xs gap-2">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-800/60 font-bold text-[11px]">
+            <span className="px-2 py-0.5 rounded bg-purple-100 text-purple-700 border border-purple-300 font-bold text-[11px]">
               📷 Uploaded Image Context
             </span>
-            {analysisResult ? (
+            {analysisResult?.isQualitySufficient ? (
               <>
-                <span className="text-slate-300 font-semibold">
-                  Asset: <strong className="text-white">{analysisResult.symbolDetected}</strong>
+                <span className="text-slate-700 font-semibold">
+                  Asset: <strong className="text-slate-950">{analysisResult.symbolDetected}</strong>
                 </span>
-                <span className="text-slate-500">|</span>
-                <span className="text-slate-300">
-                  Timeframe: <strong className="text-white">{analysisResult.timeframeDetected}</strong>
+                <span className="text-slate-600">|</span>
+                <span className="text-slate-700">
+                  Timeframe: <strong className="text-slate-950">{analysisResult.timeframeDetected}</strong>
                 </span>
-                <span className="text-slate-500">|</span>
-                <span className="text-slate-300">
-                  Trend: <strong className={analysisResult.visibleTrend === 'BULLISH' ? 'text-emerald-400' : analysisResult.visibleTrend === 'BEARISH' ? 'text-rose-400' : 'text-amber-400'}>{analysisResult.visibleTrend}</strong>
+                <span className="text-slate-600">|</span>
+                <span className="text-slate-700">
+                  Trend: <strong className={analysisResult.visibleTrend === 'BULLISH' ? 'text-emerald-700' : analysisResult.visibleTrend === 'BEARISH' ? 'text-rose-700' : 'text-amber-800'}>{analysisResult.visibleTrend}</strong>
                 </span>
               </>
             ) : (
-              <span className="text-slate-500">Awaiting chart image upload…</span>
+              <span className="text-slate-600">{imagePreview ? 'Preview' : 'Choose a chart image'}</span>
             )}
           </div>
 
           {imagePreview && (
             <button
               onClick={handleReset}
-              className="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition-colors"
+              className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold transition-colors"
             >
               Upload Different Chart
             </button>
@@ -159,29 +159,29 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
         {/* Modal Main Content */}
         <div className="flex-1 flex flex-col md:flex-row overflow-hidden">
           {/* Left Column: Image Canvas & Interactive Annotations */}
-          <div className="flex-1 flex flex-col p-4 border-r border-[#1e293b] overflow-y-auto space-y-4">
+          <div className="flex-1 flex flex-col p-4 border-r border-slate-200 overflow-y-auto space-y-4">
             {!imagePreview ? (
-              <label className="flex-1 flex flex-col items-center justify-center p-10 border-2 border-dashed border-slate-700 hover:border-indigo-500 rounded-2xl bg-[#090e1a] cursor-pointer transition-all min-h-[350px]">
-                <div className="p-4 rounded-full bg-indigo-950/50 border border-indigo-500/30 text-indigo-400 mb-3">
+              <label className="flex-1 flex flex-col items-center justify-center p-10 border-2 border-dashed border-slate-300 hover:border-indigo-500 rounded-2xl bg-slate-50 cursor-pointer transition-all min-h-[350px]">
+                <div className="p-4 rounded-full bg-indigo-100 border border-indigo-500/30 text-indigo-700 mb-3">
                   <Upload className="w-8 h-8" />
                 </div>
-                <strong className="text-slate-200 text-base">Upload Any Chart Screenshot</strong>
-                <span className="text-slate-500 text-xs mt-1 text-center max-w-sm">
-                  TradingView, MetaTrader, or custom chart images (PNG, JPG, WebP). Candle structures and SMC zones will be extracted dynamically from the image.
+                <strong className="text-slate-800 text-base">Upload Any Chart Screenshot</strong>
+                <span className="text-slate-600 text-xs mt-1 text-center max-w-sm">
+                  Choose a PNG, JPG or WebP screenshot to preview.
                 </span>
                 <input
                   type="file"
-                  accept="image/*"
+                  accept="image/png,image/jpeg,image/webp"
                   onChange={handleFileUpload}
                   className="hidden"
                 />
               </label>
             ) : (
               <>
-                {/* Layer Visibility Toggles */}
-                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-[#0e1628] border border-slate-800 text-xs">
+                {analysisResult?.isQualitySufficient && (
+                <div className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-slate-400 font-semibold mr-1">Overlay Layers:</span>
+                    <span className="text-slate-600 font-semibold mr-1">Overlay Layers:</span>
                     {[
                       { key: 'structure', label: 'Swings & BOS', color: 'blue' },
                       { key: 'liquidity', label: 'Liquidity ⚡', color: 'amber' },
@@ -197,11 +197,11 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
                           onClick={() => toggleLayer(layer.key as keyof typeof visibleLayers)}
                           className={`px-2 py-1 rounded text-[11px] font-semibold transition-all flex items-center gap-1 ${
                             isActive
-                              ? 'bg-blue-600/30 text-blue-300 border border-blue-500/50'
-                              : 'bg-slate-800/40 text-slate-500 border border-transparent'
+                              ? 'bg-blue-50 text-blue-700 border border-blue-500/50'
+                              : 'bg-slate-100 text-slate-600 border border-transparent'
                           }`}
                         >
-                          {isActive ? <CheckSquare className="w-3 h-3 text-blue-400" /> : <Square className="w-3 h-3 text-slate-600" />}
+                          {isActive ? <CheckSquare className="w-3 h-3 text-blue-700" /> : <Square className="w-3 h-3 text-slate-600" />}
                           {layer.label}
                         </button>
                       );
@@ -209,18 +209,19 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
                   </div>
                 </div>
 
+                )}
                 {/* Interactive Image & SVG Canvas */}
-                <div className="relative flex-1 rounded-xl bg-[#060a12] border border-slate-800 overflow-hidden flex items-center justify-center min-h-[380px]">
+                <div className="relative flex-1 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden flex items-center justify-center min-h-[380px]">
                   {isAnalyzing && (
-                    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/75 backdrop-blur-sm space-y-3">
-                      <RefreshCw className="w-8 h-8 text-indigo-400 animate-spin" />
-                      <strong className="text-white text-sm">Analyzing Screenshot Structure…</strong>
-                      <span className="text-slate-400 text-xs">Extracting candles, swings, imbalances, and dealing ranges</span>
+                    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-slate-900/35 backdrop-blur-sm space-y-3">
+                      <RefreshCw className="w-8 h-8 text-indigo-700 animate-spin" />
+                      <strong className="text-slate-950 text-sm">Loading preview…</strong>
+                      <span className="text-slate-600 text-xs">Checking analysis availability</span>
                     </div>
                   )}
 
                   {/* Uploaded Chart Image */}
-                  <img
+                  <Image unoptimized width={1200} height={520}
                     src={imagePreview}
                     alt="Uploaded chart"
                     className="w-full h-full object-contain max-h-[520px]"
@@ -341,34 +342,38 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
           </div>
 
           {/* Right Column: Screenshot-Specific Analysis Panel (Scrollable) */}
-          <div className="w-full md:w-[380px] lg:w-[420px] bg-[#090e1a] p-4 flex flex-col space-y-4 overflow-y-auto border-t md:border-t-0 md:border-l border-[#1e293b]">
-            {!analysisResult ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-500 space-y-2">
+          <div className="w-full md:w-[380px] lg:w-[420px] bg-slate-50 p-4 flex flex-col space-y-4 overflow-y-auto border-t md:border-t-0 md:border-l border-slate-200">
+            {imagePreview && !analysisResult ? (
+              <p className="text-sm text-slate-600">Preview only. No signals or price levels were generated.</p>
+            ) : !analysisResult ? (
+              <div className="flex-1 flex flex-col items-center justify-center text-center p-6 text-slate-600 space-y-2">
                 <Eye className="w-10 h-10 text-slate-600 animate-pulse" />
-                <h3 className="text-slate-300 font-bold text-sm">No Chart Uploaded</h3>
-                <p className="text-xs">Upload a chart image to view the screenshot-derived SMC analysis panel.</p>
+                <h3 className="text-slate-700 font-bold text-sm">No Chart Uploaded</h3>
+                <p className="text-xs">Upload a chart for preview. Automated screenshot analysis is unavailable.</p>
               </div>
+            ) : !analysisResult.isQualitySufficient ? (
+              <p role="status" className="text-sm text-amber-800">{analysisResult.qualityMessage}</p>
             ) : (
               <>
                 {/* 1. Selected Visual Annotation Detail Box */}
                 {selectedAnnotation && (
-                  <div className="p-3.5 rounded-xl bg-[#0e1628] border border-blue-500/40 space-y-2 shadow-lg">
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-blue-500/40 space-y-2 shadow-sm">
                     <div className="flex items-center justify-between">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-500/30">
                         {selectedAnnotation.category}
                       </span>
-                      <span className="text-[10px] font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-500/30">
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded border border-emerald-500/30">
                         Confidence: {selectedAnnotation.confidence}
                       </span>
                     </div>
 
-                    <strong className="text-white text-sm block">{selectedAnnotation.label}</strong>
-                    <p className="text-xs text-slate-300 leading-relaxed">{selectedAnnotation.whyDetected}</p>
+                    <strong className="text-slate-950 text-sm block">{selectedAnnotation.label}</strong>
+                    <p className="text-xs text-slate-700 leading-relaxed">{selectedAnnotation.whyDetected}</p>
 
-                    <div className="pt-2 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
-                      <span>Status: <strong className="text-slate-200">{selectedAnnotation.status}</strong></span>
+                    <div className="pt-2 border-t border-slate-200 text-[11px] text-slate-600 flex items-center justify-between">
+                      <span>Status: <strong className="text-slate-800">{selectedAnnotation.status}</strong></span>
                       {selectedAnnotation.relatedStructure && (
-                        <span className="text-blue-300 font-mono">{selectedAnnotation.relatedStructure}</span>
+                        <span className="text-blue-700 font-mono">{selectedAnnotation.relatedStructure}</span>
                       )}
                     </div>
                   </div>
@@ -376,54 +381,54 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
 
                 {/* 2. Potential Setup Scenario (Derived Strictly from Image) */}
                 {analysisResult.setup ? (
-                  <div className="p-4 rounded-xl bg-gradient-to-b from-[#0f172a] to-[#0b101d] border border-indigo-500/40 space-y-3 shadow-md">
+                  <div className="p-4 rounded-xl bg-gradient-to-b from-indigo-50 to-white border border-indigo-500/40 space-y-3 shadow-md">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-indigo-300 flex items-center gap-1.5">
-                        <Sparkles className="w-3.5 h-3.5 text-indigo-400" />
+                      <span className="text-xs font-bold text-indigo-700 flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5 text-indigo-700" />
                         Screenshot Setup Scenario
                       </span>
-                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+                      <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-500/30">
                         {analysisResult.setup.riskRewardRatio}R Potential
                       </span>
                     </div>
 
-                    <h4 className="text-white font-bold text-sm">{analysisResult.setup.title}</h4>
-                    <p className="text-xs text-slate-300 leading-relaxed">{analysisResult.setup.narrative}</p>
+                    <h4 className="text-slate-950 font-bold text-sm">{analysisResult.setup.title}</h4>
+                    <p className="text-xs text-slate-700 leading-relaxed">{analysisResult.setup.narrative}</p>
 
                     {/* Entry / Stop / Target Levels */}
                     <div className="grid grid-cols-3 gap-1.5 text-center text-xs">
-                      <div className="p-2 rounded bg-black/40 border border-slate-800">
-                        <span className="text-slate-400 text-[10px] block">Entry Zone</span>
-                        <strong className="text-blue-300 font-mono text-[11px]">{analysisResult.setup.entryZone.topPrice}% - {analysisResult.setup.entryZone.bottomPrice}%</strong>
+                      <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                        <span className="text-slate-600 text-[10px] block">Entry Zone</span>
+                        <strong className="text-blue-700 font-mono text-[11px]">{analysisResult.setup.entryZone.topPrice}% - {analysisResult.setup.entryZone.bottomPrice}%</strong>
                       </div>
-                      <div className="p-2 rounded bg-black/40 border border-slate-800">
-                        <span className="text-slate-400 text-[10px] block">Invalidation</span>
-                        <strong className="text-rose-400 font-mono text-[11px]">Y: {analysisResult.setup.invalidationPrice}%</strong>
+                      <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                        <span className="text-slate-600 text-[10px] block">Invalidation</span>
+                        <strong className="text-rose-700 font-mono text-[11px]">Y: {analysisResult.setup.invalidationPrice}%</strong>
                       </div>
-                      <div className="p-2 rounded bg-black/40 border border-slate-800">
-                        <span className="text-slate-400 text-[10px] block">Target</span>
-                        <strong className="text-emerald-400 font-mono text-[11px]">Y: {analysisResult.setup.targetPrice}%</strong>
+                      <div className="p-2 rounded bg-slate-100 border border-slate-200">
+                        <span className="text-slate-600 text-[10px] block">Target</span>
+                        <strong className="text-emerald-700 font-mono text-[11px]">Y: {analysisResult.setup.targetPrice}%</strong>
                       </div>
                     </div>
 
                     {/* Evidence Checklist */}
-                    <div className="pt-2 border-t border-slate-800/80 space-y-1 text-xs">
-                      <strong className="text-slate-300 text-[11px] block">Visual Confluence Evidence:</strong>
+                    <div className="pt-2 border-t border-slate-200 space-y-1 text-xs">
+                      <strong className="text-slate-700 text-[11px] block">Visual Confluence Evidence:</strong>
                       {analysisResult.setup.evidenceChecklist.map((item, idx) => (
-                        <div key={idx} className="flex items-center gap-1.5 text-slate-300 text-[11px]">
-                          <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
-                          <span>{item.label}: <strong className="text-white">{item.note}</strong></span>
+                        <div key={idx} className="flex items-center gap-1.5 text-slate-700 text-[11px]">
+                          <CheckCircle2 className="w-3 h-3 text-emerald-700 shrink-0" />
+                          <span>{item.label}: <strong className="text-slate-950">{item.note}</strong></span>
                         </div>
                       ))}
                     </div>
                   </div>
                 ) : (
-                  <div className="p-3.5 rounded-xl bg-[#0e1628] border border-amber-500/30 text-xs text-amber-300 space-y-1">
-                    <strong className="block text-white flex items-center gap-1">
-                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400" />
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-amber-500/30 text-xs text-amber-800 space-y-1">
+                    <strong className="block text-slate-950 flex items-center gap-1">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-800" />
                       No High-Probability Setup Forced
                     </strong>
-                    <p className="text-slate-400 text-[11px]">
+                    <p className="text-slate-600 text-[11px]">
                       The uploaded screenshot does not exhibit sufficient directional displacement or clean confluence. Chart Vision does not force fake setups.
                     </p>
                   </div>
@@ -431,7 +436,7 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
 
                 {/* 3. Detected Structures Summary List */}
                 <div className="space-y-2 text-xs">
-                  <strong className="text-slate-300 block font-bold">Detected Visual SMC Structures ({analysisResult.annotations.length}):</strong>
+                  <strong className="text-slate-700 block font-bold">Detected Visual SMC Structures ({analysisResult.annotations.length}):</strong>
                   <div className="space-y-1.5 max-h-[220px] overflow-y-auto pr-1">
                     {analysisResult.annotations.map((ann) => (
                       <button
@@ -439,12 +444,12 @@ export function VisionComparisonModal({ isOpen, onClose }: VisionComparisonModal
                         onClick={() => setSelectedAnnotation(ann)}
                         className={`w-full text-left p-2 rounded-lg border text-[11px] flex items-center justify-between transition-all ${
                           selectedAnnotation?.id === ann.id
-                            ? 'bg-blue-600/20 border-blue-500 text-white shadow-sm'
-                            : 'bg-[#0e1628] border-slate-800 text-slate-400 hover:text-white'
+                            ? 'bg-blue-50 border-blue-500 text-slate-950 shadow-sm'
+                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-950'
                         }`}
                       >
                         <span className="font-semibold">{ann.label}</span>
-                        <span className="text-[10px] text-slate-500">{ann.category}</span>
+                        <span className="text-[10px] text-slate-600">{ann.category}</span>
                       </button>
                     ))}
                   </div>

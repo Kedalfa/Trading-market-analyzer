@@ -6,6 +6,7 @@ import { connectDB } from './config/database';
 import { seedInstruments } from './services/instrumentSeedService';
 
 import instrumentRoutes from './routes/instrumentRoutes';
+import backtestRoutes from './routes/backtestRoutes';
 import marketDataRoutes from './routes/marketDataRoutes';
 import newsRoutes from './routes/newsRoutes';
 import analysisRoutes from './routes/analysisRoutes';
@@ -58,6 +59,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 app.use('/api/instruments', instrumentRoutes);
+app.use('/api/backtest', backtestRoutes);
 app.use('/api/market-data', marketDataRoutes);
 app.use('/api/news', newsRoutes);
 app.use('/api/analyses', analysisRoutes);

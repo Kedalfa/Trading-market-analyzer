@@ -38,19 +38,10 @@ async function runTests() {
 
   // ── TEST 1: Bullish & Bearish Directional Geometry Across All 7 Active Instruments
   console.log('--- Test 1: Directional Geometry & R:R Across Supported Universe ---');
-  const activeEntries = Object.entries(INSTRUMENT_REGISTRY).filter(([_, m]) => m.isActive !== false);
-
-  for (const [key, mapping] of activeEntries) {
+  for (const mapping of INSTRUMENT_REGISTRY.filter(m => m.isActive)) {
     const inst: Instrument = {
-      id: key,
-      symbol: mapping.name.split('—')[0].trim(),
-      name: mapping.name,
-      assetClass: mapping.assetClass,
-      baseCurrency: 'USD',
-      quoteCurrency: 'USD',
-      pipSize: mapping.assetClass === 'forex' ? (key.includes('JPY') ? 0.01 : 0.0001) : (key === 'XAUUSD' ? 0.1 : 1),
-      tickSize: mapping.assetClass === 'forex' ? 0.00001 : 0.01,
-      defaultTimeframe: '15M',
+      ...mapping,
+      symbol: mapping.displaySymbol,
       provider: mapping.provider === 'binance' ? 'binance' : 'yahoo',
     };
 
@@ -65,10 +56,52 @@ async function runTests() {
 
     const pipe = runSMCPipeline(inst, candles, '15M');
     const news = { upcomingEvents: [], recentEvents: [], hasImminentHighImpactEvent: false };
-    const struct = generateStructuredSMCAnalysis(pipe, news, 'standard_smc');
+    const empty = generateStructuredSMCAnalysis(pipe, news, 'standard_smc');
+    assert(!empty.scenarios.bullish.isStructureIdentified && !empty.scenarios.bearish.isStructureIdentified,
+      inst.symbol + ' does not invent entries without structure');
 
-    // Bullish Geometry: SL < Entry < TP, RR >= 1.9R
-    const bull = struct.scenarios.bullish;
+    // Generate a real three-bar gap in each direction and supply a resting target.
+    function scenario(sign: 1 | -1) {
+      const price = (offset: number) => basePrice * (1 + sign * offset / 100);
+      const bars = [0, 1, 2].map(i => createCandle(i, price(i),
+        price(i + sign * 0.5), price(i - sign * 0.5), price(i + 0.4)));
+      const pipeline = runSMCPipeline(inst, bars, '15M');
+      pipeline.liquidityPools = (['IDENTIFIED', 'SWEPT'] as const).map(status => ({
+        id: status, type: sign === 1 ? 'BSL' : 'SSL',
+        direction: sign === 1 ? 'BUYSIDE' : 'SELLSIDE',
+        price: price(status === 'IDENTIFIED' ? 10 : 12), timestamp: bars[0].timestamp,
+        timeframe: '15M', status, description: status
+      }));
+      // The first pools are too close. A more distant resting level can qualify.
+      const near = { ...pipeline.liquidityPools[0], price: price(2.6), id: 'near' };
+      pipeline.liquidityPools.unshift(near, { ...near, id: 'near2', price: price(3) });
+      const result = generateStructuredSMCAnalysis(pipeline, news, 'standard_smc');
+      const setup = sign === 1 ? result.scenarios.bullish : result.scenarios.bearish;
+      assert(setup.isStructureIdentified && setup.potentialTargets[0].targetStructureId === 'IDENTIFIED',
+        inst.symbol + ' uses resting liquidity for ' + sign);
+      assert(setup.potentialTargets.length === 1 && setup.calculatedRR >= 2,
+        inst.symbol + ' only publishes a qualifying structural TP');
+      const tooClose = generateStructuredSMCAnalysis({ ...pipeline, liquidityPools: [near] }, news, 'standard_smc');
+      const rejected = sign === 1 ? tooClose.scenarios.bullish : tooClose.scenarios.bearish;
+      assert(!rejected.isStructureIdentified && !rejected.potentialTargets.length,
+        inst.symbol + ' no artificial 2R target when only a close pool exists');
+      pipeline.fairValueGaps = [];
+      pipeline.orderBlocks = [{
+        id: 'failed', type: sign === 1 ? 'BEARISH' : 'BULLISH',
+        isBreaker: true, validityStatus: 'BREAKER', originCandleIndex: 0,
+        originTimestamp: bars[0].timestamp, timeframe: '15M', isMitigated: false,
+        touchCount: 0, classificationReason: 'Failed block',
+        topPrice: basePrice * 1.005, bottomPrice: basePrice * 0.995
+      }];
+      const reversed = generateStructuredSMCAnalysis(pipeline, news, 'standard_smc').scenarios;
+      const breaker = sign === 1 ? reversed.bullish : reversed.bearish;
+      assert(breaker.entryStructureType === 'BREAKER_BLOCK' && breaker.entryStructureId === 'failed',
+        inst.symbol + ' flips failed block direction for ' + sign);
+      return setup;
+    }
+
+    // Bullish Geometry: SL < Entry < TP, RR >= 2R
+    const bull = scenario(1);
     const bullEntry = bull.idealEntryZone.topPrice;
     const bullSL = bull.invalidationPrice;
     const bullTP = bull.potentialTargets[1]?.price || bull.potentialTargets[0]?.price;
@@ -76,10 +109,10 @@ async function runTests() {
     assert(bullSL < bullEntry, `${inst.symbol} Bullish SL (${bullSL}) < Entry (${bullEntry})`);
     assert(bullEntry < bullTP, `${inst.symbol} Bullish Entry (${bullEntry}) < TP (${bullTP})`);
     const bullRR = (bullTP - bullEntry) / (bullEntry - bullSL);
-    assert(bullRR >= 1.9, `${inst.symbol} Bullish R:R (${bullRR.toFixed(2)}R) >= 1.9R`);
+    assert(bullRR >= 2, `${inst.symbol} Bullish R:R (${bullRR.toFixed(2)}R) >= 2R`);
 
-    // Bearish Geometry: TP < Entry < SL, RR >= 1.9R
-    const bear = struct.scenarios.bearish;
+    // Bearish Geometry: TP < Entry < SL, RR >= 2R
+    const bear = scenario(-1);
     const bearEntry = bear.idealEntryZone.bottomPrice;
     const bearSL = bear.invalidationPrice;
     const bearTP = bear.potentialTargets[1]?.price || bear.potentialTargets[0]?.price;
@@ -87,7 +120,7 @@ async function runTests() {
     assert(bearTP < bearEntry, `${inst.symbol} Bearish TP (${bearTP}) < Entry (${bearEntry})`);
     assert(bearEntry < bearSL, `${inst.symbol} Bearish Entry (${bearEntry}) < SL (${bearSL})`);
     const bearRR = (bearEntry - bearTP) / (bearSL - bearEntry);
-    assert(bearRR >= 1.9, `${inst.symbol} Bearish R:R (${bearRR.toFixed(2)}R) >= 1.9R`);
+    assert(bearRR >= 2, `${inst.symbol} Bearish R:R (${bearRR.toFixed(2)}R) >= 2R`);
   }
 
   // ── TEST 2: Trade Validator Rejections on Geometric Violations ────

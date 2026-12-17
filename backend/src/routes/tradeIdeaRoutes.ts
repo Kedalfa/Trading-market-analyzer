@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import { validateTradeSetup } from '../services/tradeSetupValidator';
 import { TradeIdea } from '../models/TradeIdea';
 import { randomUUID } from 'crypto';
 
@@ -10,6 +11,14 @@ const router = Router();
 router.post('/', async (req: Request, res: Response) => {
   try {
     const body = req.body;
+    const check = validateTradeSetup({
+      symbol: body.symbol, instrumentId: body.instrumentId || body.symbol,
+      direction: body.direction, currentPrice: body.currentPrice ?? body.entryPrice,
+      entryPrice: body.entryPrice, stopLossPrice: body.stopLossPrice, targetPrice: body.targetPrice,
+    });
+    if (!check.isValid) return res.status(400).json({ success: false, error: check.rejectionReason });
+    body.riskRewardRatio = Number(check.actualRR.toFixed(2));
+    if (body.positionCalculation) body.positionCalculation.riskRewardRatio = body.riskRewardRatio;
     const ideaId = body.ideaId || `idea-${randomUUID()}`;
 
     const idea = await TradeIdea.findOneAndUpdate(

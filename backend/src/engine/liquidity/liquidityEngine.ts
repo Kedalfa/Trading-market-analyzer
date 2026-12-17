@@ -18,8 +18,9 @@ export function detectLiquidityPools(
 
   if (candles.length < 5) return pools;
 
-  const relevantCandles = candles.slice(-maxLookbackBars);
-  const currentPrice = candles[candles.length - 1].close;
+  const first = Math.max(0, candles.length - maxLookbackBars);
+  swings = swings.filter(s => s.confirmed && s.index >= first && (s.confirmationIndex ?? s.index) < candles.length);
+  const confirmedAt = new Map(swings.map(s => [s.timestamp, s.confirmationIndex ?? s.index]));
 
   // 1. Detect Equal Highs (EQH)
   const highSwings = swings.filter(s => s.type === 'HIGH').slice(-15);
@@ -30,17 +31,17 @@ export function detectLiquidityPools(
       const diffPct = (Math.abs(s1.price - s2.price) / s1.price) * 100;
 
       if (diffPct <= tolerancePercent) {
-        const avgPrice = (s1.price + s2.price) / 2;
+        const boundary = Math.max(s1.price, s2.price);
         pools.push({
           id: `eqh-${s1.timestamp}-${s2.timestamp}`,
           type: 'EQH',
           direction: 'BUYSIDE',
-          price: avgPrice,
-          secondaryPrice: s2.price,
+          price: boundary,
+          secondaryPrice: Math.min(s1.price, s2.price),
           timestamp: s2.timestamp,
           timeframe,
           status: 'IDENTIFIED',
-          description: `Equal Highs (EQH) at ${avgPrice.toFixed(4)} (Double top buy-side liquidity pool)`
+          description: `Equal Highs (EQH) at ${boundary.toFixed(4)} (Double top buy-side liquidity pool)`
         });
       }
     }
@@ -55,17 +56,17 @@ export function detectLiquidityPools(
       const diffPct = (Math.abs(s1.price - s2.price) / s1.price) * 100;
 
       if (diffPct <= tolerancePercent) {
-        const avgPrice = (s1.price + s2.price) / 2;
+        const boundary = Math.min(s1.price, s2.price);
         pools.push({
           id: `eql-${s1.timestamp}-${s2.timestamp}`,
           type: 'EQL',
           direction: 'SELLSIDE',
-          price: avgPrice,
-          secondaryPrice: s2.price,
+          price: boundary,
+          secondaryPrice: Math.max(s1.price, s2.price),
           timestamp: s2.timestamp,
           timeframe,
           status: 'IDENTIFIED',
-          description: `Equal Lows (EQL) at ${avgPrice.toFixed(4)} (Double bottom sell-side liquidity pool)`
+          description: `Equal Lows (EQL) at ${boundary.toFixed(4)} (Double bottom sell-side liquidity pool)`
         });
       }
     }
@@ -98,90 +99,51 @@ export function detectLiquidityPools(
     }
   }
 
-  // 4. Calculate Previous Day High/Low (PDH / PDL) if daily bars or enough hourly bars exist
-  if (candles.length >= 24) {
-    const oneDayBars = Math.min(candles.length, 24 * 4); // roughly 1-2 days
-    const pastBars = candles.slice(-oneDayBars, -1);
-    const pdh = Math.max(...pastBars.map(c => c.high));
-    const pdl = Math.min(...pastBars.map(c => c.low));
-
-    pools.push({
-      id: `pdh-${candles[candles.length - 1].timestamp}`,
-      type: 'PDH',
-      direction: 'BUYSIDE',
-      price: pdh,
-      timestamp: pastBars[0].timestamp,
-      timeframe,
-      status: 'IDENTIFIED',
-      description: `Previous Day High (PDH) at ${pdh.toFixed(4)}`
-    });
-
-    pools.push({
-      id: `pdl-${candles[candles.length - 1].timestamp}`,
-      type: 'PDL',
-      direction: 'SELLSIDE',
-      price: pdl,
-      timestamp: pastBars[0].timestamp,
-      timeframe,
-      status: 'IDENTIFIED',
-      description: `Previous Day Low (PDL) at ${pdl.toFixed(4)}`
-    });
-  }
-
-  // 5. Evaluate Sweep State for each pool against subsequent price action
-  for (const pool of pools) {
-    const originIndex = candles.findIndex(c => c.timestamp >= pool.timestamp);
-    if (originIndex === -1) continue;
-
-    for (let k = originIndex + 1; k < candles.length; k++) {
-      const bar = candles[k];
-
-      if (pool.direction === 'BUYSIDE') {
-        if (bar.high > pool.price) {
-          // Wick or body penetrated above liquidity
-          pool.sweepCandleIndex = k;
-          pool.sweepTimestamp = bar.timestamp;
-          pool.sweepExtremePrice = bar.high;
-
-          // Check if candle closed back BELOW the level (Classic rejection sweep)
-          if (bar.close < pool.price) {
-            // Check subsequent candle for displacement / confirmation
-            const nextBar = candles[k + 1];
-            if (nextBar && nextBar.close < bar.low) {
-              pool.status = 'SWEPT_CONFIRMED';
-              pool.description += ` — Swept & Confirmed with bearish displacement at ${bar.time.slice(0, 16)}`;
-            } else {
-              pool.status = 'SWEPT';
-              pool.description += ` — Swept at ${bar.time.slice(0, 16)} (Monitoring for confirmation)`;
-            }
-          } else {
-            // Closed above: might be continuation or invalidated level
-            pool.status = 'SWEPT';
-          }
-        }
-      } else { // SELLSIDE
-        if (bar.low < pool.price) {
-          pool.sweepCandleIndex = k;
-          pool.sweepTimestamp = bar.timestamp;
-          pool.sweepExtremePrice = bar.low;
-
-          // Check if candle closed back ABOVE the level
-          if (bar.close > pool.price) {
-            const nextBar = candles[k + 1];
-            if (nextBar && nextBar.close > bar.high) {
-              pool.status = 'SWEPT_CONFIRMED';
-              pool.description += ` — Swept & Confirmed with bullish displacement at ${bar.time.slice(0, 16)}`;
-            } else {
-              pool.status = 'SWEPT';
-              pool.description += ` — Swept at ${bar.time.slice(0, 16)} (Monitoring for confirmation)`;
-            }
-          } else {
-            pool.status = 'SWEPT';
-          }
-        }
+  // A previous-day level becomes observable only after the UTC date rolls over.
+  // Require a prior boundary so a partial window cannot masquerade as a full day.
+  const day = (c: Candle) => Math.floor(c.timestamp / 86400);
+  const today = day(candles[candles.length - 1]);
+  const firstToday = candles.findIndex(c => day(c) === today);
+  const prior = candles[firstToday - 1];
+  if (prior && timeframe !== '1W' && timeframe !== '1M') {
+    const start = candles.findIndex(c => day(c) === day(prior));
+    if (start > 0 || candles[start].timestamp % 86400 === 0) {
+      const bars = candles.slice(start, firstToday);
+      for (const type of ['PDH', 'PDL'] as const) {
+        const high = type === 'PDH';
+        const price = high ? Math.max(...bars.map(c => c.high)) : Math.min(...bars.map(c => c.low));
+        pools.push({
+          id: `${type}-${day(prior)}`, type, direction: high ? 'BUYSIDE' : 'SELLSIDE',
+          price, timestamp: prior.timestamp, timeframe, status: 'IDENTIFIED',
+          description: `Previous trading day ${high ? 'high' : 'low'} at ${price}`,
+        });
       }
     }
   }
 
+  for (const pool of pools) {
+    const origin = pool.type === 'PDH' || pool.type === 'PDL'
+      ? firstToday - 1 : confirmedAt.get(pool.timestamp);
+    if (origin === undefined) continue;
+    const buy = pool.direction === 'BUYSIDE';
+    for (let i = origin + 1; i < candles.length; i++) {
+      const bar = candles[i];
+      if (buy ? bar.high <= pool.price : bar.low >= pool.price) continue;
+      // Acceptance beyond a level consumes it without establishing a rejection.
+      if (buy ? bar.close >= pool.price : bar.close <= pool.price) {
+        pool.status = 'INVALIDATED';
+        pool.description += ' — closed through level';
+        break;
+      }
+      const next = candles[i + 1];
+      const confirmed = next && (buy ? next.close < bar.low : next.close > bar.high);
+      pool.status = confirmed ? 'SWEPT_CONFIRMED' : 'SWEPT';
+      pool.sweepCandleIndex = i;
+      pool.sweepTimestamp = bar.timestamp;
+      pool.sweepExtremePrice = buy ? bar.high : bar.low;
+      pool.description += confirmed ? ' — rejection with follow-through' : ' — wick rejection';
+      break;
+    }
+  }
   return pools;
 }

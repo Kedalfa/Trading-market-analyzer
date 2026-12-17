@@ -31,15 +31,14 @@ export function getSessionStatus(candles: Candle[], date = new Date()): SessionS
     let closePrice: number | undefined;
 
     if (candles.length > 0) {
-      const sessionBars = candles.filter(c => {
-        const barDate = new Date(c.timestamp * 1000);
-        const h = barDate.getUTCHours();
-        if (def.start < def.end) {
-          return h >= def.start && h < def.end;
-        } else {
-          return h >= def.start || h < def.end;
-        }
-      });
+      // Use the most recent opening, including yesterday for overnight sessions.
+      const now = date.getTime() / 1000;
+      const todayStart = Math.floor(now / 86400) * 86400 + def.start * 3600;
+      const start = todayStart > now ? todayStart - 86400 : todayStart;
+      const end = start + ((def.end - def.start + 24) % 24) * 3600;
+      const sessionBars = candles.filter(c =>
+        c.timestamp >= start && c.timestamp < end && c.timestamp <= now
+      );
 
       if (sessionBars.length > 0) {
         highPrice = Math.max(...sessionBars.map(b => b.high));
@@ -66,13 +65,18 @@ export function getSessionStatus(candles: Candle[], date = new Date()): SessionS
 
   const activeOverlap = currentSessions.find(s => s.name === 'LONDON_NY_OVERLAP')?.isActive ?? false;
 
+  const upcomingSession = sessionDefs
+    .filter(session => session.name !== 'LONDON_NY_OVERLAP')
+    .map(({ name, displayName, start }) => ({
+      name,
+      displayName,
+      startsInMinutes: (start * 60 - currentUtcHour * 60 - currentUtcMinutes + 1440) % 1440 || 1440
+    }))
+    .sort((a, b) => a.startsInMinutes - b.startsInMinutes)[0];
+
   return {
     currentSessions,
-    upcomingSession: {
-      name: 'NEW_YORK',
-      displayName: 'New York Session',
-      startsInMinutes: Math.max(0, Math.round((12 - currentDecimalTime) * 60))
-    },
+    upcomingSession,
     activeOverlap,
     currentUtcTime: date.toISOString().slice(11, 19) + ' UTC'
   };

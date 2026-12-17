@@ -5,7 +5,7 @@ export interface ITelegramAlertLog extends Document {
   chatId: number;
   userId?: string;
   symbol: string;
-  alertType: 'NEW_SETUP' | 'ENTRY_APPROACHING' | 'ENTRY_TRIGGERED' | 'TP_HIT' | 'SL_HIT' | 'INVALIDATED' | 'EXPIRED';
+  alertType: 'NEW_SETUP' | 'ENTRY_APPROACHING' | 'ENTRY_TRIGGERED' | 'TP1' | 'TP2' | 'TP3' | 'SL' | 'TP_HIT' | 'SL_HIT' | 'INVALIDATED' | 'EXPIRED';
   stage: string;
   message: string;
   deliveryStatus: 'SENT' | 'FAILED';
@@ -21,7 +21,7 @@ const telegramAlertLogSchema = new Schema<ITelegramAlertLog>(
     symbol: { type: String, required: true, index: true },
     alertType: {
       type: String,
-      enum: ['NEW_SETUP', 'ENTRY_APPROACHING', 'ENTRY_TRIGGERED', 'TP_HIT', 'SL_HIT', 'INVALIDATED', 'EXPIRED'],
+      enum: ['NEW_SETUP', 'ENTRY_APPROACHING', 'ENTRY_TRIGGERED', 'TP1', 'TP2', 'TP3', 'SL', 'TP_HIT', 'SL_HIT', 'INVALIDATED', 'EXPIRED'],
       required: true,
       index: true,
     },

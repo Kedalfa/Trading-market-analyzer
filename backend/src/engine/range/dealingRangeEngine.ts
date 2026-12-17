@@ -21,11 +21,12 @@ export function calculateDealingRange(
   const rangeLow = recentLow.price;
   const diff = rangeHigh - rangeLow;
 
-  if (diff <= 0) return null;
+  if (diff <= 0 || currentPrice > rangeHigh || currentPrice < rangeLow) return null;
 
   const equilibrium = rangeLow + diff * 0.5;
-  const oteLower = rangeLow + diff * 0.618;
-  const oteUpper = rangeLow + diff * 0.786;
+  const upswing = recentHigh.index > recentLow.index;
+  const oteLower = upswing ? rangeHigh - diff * 0.786 : rangeLow + diff * 0.618;
+  const oteUpper = upswing ? rangeHigh - diff * 0.618 : rangeLow + diff * 0.786;
 
   let currentZone: 'PREMIUM' | 'DISCOUNT' | 'EQUILIBRIUM' = 'EQUILIBRIUM';
   if (currentPrice > equilibrium + diff * 0.05) {

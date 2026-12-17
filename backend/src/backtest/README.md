@@ -1,0 +1,11 @@
+# Historical replay
+
+Open /backtest with the backend running, or from backend run
+`npm run backtest -- ALL 90 2026-12-16 1`.
+The arguments are symbol (registry ID or ALL), calendar days, exclusive UTC end date and cost multiplier. The latest successful report and downloaded bars are stored locally in backend/.backtest. Reruns with the same end date reuse history. Avoid running the CLI and dashboard concurrently because both write the same report.
+
+The runner uses 220 closed 15-minute bars and 150 closed 4-hour bars, recomputes structure at each eligible close, and shares scanDecision with the standard SMC scanner. The price input is the closing price. The historical news filter is disabled. There is no broker execution, message delivery, or database write. Deriv OTC indices and Binance spot may differ from broker prices. Missing periods, including session closures, have no simulated ticks. History availability depends on provider retention.
+
+Standard SMC requires an untouched fair value gap edge for gap entries and enforces a maximum distance of 2.5 ATR. If the target trades before a fill, the waiting setup is invalidated. Each fair value gap can generate one signal per replay, even when its target changes later. One order per instrument can wait for ten hours. Opposite qualifying setups supersede waiting orders. Open positions run to their original stop or primary target. Signals use a limit order starting with the next candle. The model assumes no favorable price improvement and charges adverse gaps at the open. If the target and stop both trade in one bar, the stop wins unless the position opened earlier and the bar opens beyond the target. When the fill bar touches the target but a subsequent hit is uncertain, the target needs a confirming close. The CSV lists the fill bar's open time and exit bar's close time, not tick timestamps.
+
+Results use fixed units of initial risk. Costs equal (spread + 2 × slippage) × pip size × cost multiplier. These estimates are static, exclude fees and financing, and do not affect whether an order fills. Unresolved trades are excluded from realized results. Drawdown is computed in exit order with registry order breaking ties. Compare separate date ranges to test unseen data and avoid tuning on the evaluation period.

@@ -1,10 +1,12 @@
+import { assessLevels, distanceLabel } from './riskPolicy';
 import { FullSMCPipelineResult } from '../engine';
-import { StructuredSMCAnalysis, TradingScenario, SetupQualityScore, SetupScoreComponent } from '../types/ai';
+import { StructuredSMCAnalysis, TradingScenario } from '../types/ai';
 import { NewsContext } from '../types/news';
 import { STRATEGY_RULESETS } from '../engine/rulesets/smcRulesets';
 import { calculateATR } from '../engine/displacement/displacementEngine';
 import { SwingPoint } from '../types/structure';
-import { DisplacementMove } from '../types/smc';
+import { assessScenario, SWEEP_WINDOW } from './scenarioAssessment';
+import { closeTime } from '../engine/timeframes';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // STRUCTURAL SL HELPERS
@@ -30,69 +32,14 @@ function getStructuralSLBuffer(instrumentId: string, currentATR: number, pipSize
   return Math.max(pipSize * 15, currentATR * 0.30);                          // generic fallback
 }
 
-/**
- * Returns the minimum acceptable risk distance (entry → SL) in price units.
- * A setup with risk smaller than this is structurally unsound and must be
- * rejected before R:R calculation — no matter how high R:R appears.
- */
-function getMinimumRiskDistance(instrumentId: string, currentATR: number): number {
-  const inst = instrumentId.replace(/[\/\-_]/g, '').toUpperCase();
-  // Minimum risk = 0.5 × ATR (below this the position is inside spread territory)
-  if (inst.includes('JPY'))  return Math.max(0.20,  currentATR * 0.50);
-  if (inst === 'EURUSD')     return Math.max(0.0015, currentATR * 0.50);
-  if (inst === 'GBPUSD')     return Math.max(0.0018, currentATR * 0.50);
-  if (inst === 'XAUUSD')     return Math.max(8.0,    currentATR * 0.50);
-  if (inst.includes('BTC'))  return Math.max(300.0,  currentATR * 0.40);
-  if (inst === 'US500')      return Math.max(20.0,   currentATR * 0.50);
-  if (inst === 'NAS100')     return Math.max(70.0,   currentATR * 0.50);
-  return currentATR * 0.50;
+function precedingSwing(swings: SwingPoint[], type: SwingPoint['type'], origin: number) {
+  return [...swings].reverse().find(s => s.type === type && s.index <= origin)?.price;
 }
 
-/**
- * For a BULLISH setup, find the most relevant swing LOW that preceded the
- * displacement that created the entry structure (FVG or OB). This is the
- * structural invalidation point — below it, the bullish thesis is destroyed.
- * Falls back through cascade: displacement origin → nearest swing low → undefined.
- */
-function getDisplacementOriginSwingLow(
-  displacementStartIndex: number | undefined,
-  swings: SwingPoint[]
-): number | undefined {
-  const swingLows = swings.filter(s => s.type === 'LOW');
-  if (!swingLows.length) return undefined;
-
-  if (displacementStartIndex !== undefined && displacementStartIndex > 0) {
-    // Find the most recent swing low whose index is <= the displacement start
-    // This is the swing low immediately before the displacement that created the FVG/OB
-    const precedingLow = [...swingLows]
-      .filter(s => s.index <= displacementStartIndex)
-      .sort((a, b) => b.index - a.index)[0];
-    if (precedingLow) return precedingLow.price;
-  }
-
-  // Fallback: most recent confirmed swing low
-  return swingLows[swingLows.length - 1].price;
-}
-
-/**
- * For a BEARISH setup, find the most relevant swing HIGH that preceded the
- * displacement. This is the structural invalidation for shorts.
- */
-function getDisplacementOriginSwingHigh(
-  displacementStartIndex: number | undefined,
-  swings: SwingPoint[]
-): number | undefined {
-  const swingHighs = swings.filter(s => s.type === 'HIGH');
-  if (!swingHighs.length) return undefined;
-
-  if (displacementStartIndex !== undefined && displacementStartIndex > 0) {
-    const precedingHigh = [...swingHighs]
-      .filter(s => s.index <= displacementStartIndex)
-      .sort((a, b) => b.index - a.index)[0];
-    if (precedingHigh) return precedingHigh.price;
-  }
-
-  return swingHighs[swingHighs.length - 1].price;
+// Percentage distance previously overrode the volatility ceiling in quiet markets.
+export function entryProximity(distance: number, atr: number): TradingScenario['entryProximityState'] {
+  if (!Number.isFinite(distance) || !Number.isFinite(atr) || atr <= 0 || distance > 2.5 * atr) return 'TOO_FAR';
+  return distance <= 0.6 * atr ? 'APPROACHING' : 'PENDING';
 }
 
 export function generateStructuredSMCAnalysis(
@@ -102,7 +49,14 @@ export function generateStructuredSMCAnalysis(
   htfPipeline?: FullSMCPipelineResult
 ): StructuredSMCAnalysis {
   const { instrument, timeframe, lastPrice, candles, structure, liquidityPools, displacements, fairValueGaps, orderBlocks, dealingRange, sessionStatus } = pipeline;
-  const ruleset = STRATEGY_RULESETS[rulesetKey] || STRATEGY_RULESETS.standard_smc;
+  const ruleset = STRATEGY_RULESETS[rulesetKey];
+  if (!candles.length) throw new Error('Analysis requires at least one closed candle.');
+  const higherLast = htfPipeline?.candles[htfPipeline.candles.length - 1];
+  if (htfPipeline && (!higherLast || htfPipeline.instrument.id !== instrument.id ||
+      closeTime(0, htfPipeline.timeframe) <= closeTime(0, timeframe) ||
+      closeTime(higherLast.timestamp, htfPipeline.timeframe) > pipeline.calculationTimestamp)) {
+    htfPipeline = undefined;
+  }
 
   // 1. Instrument-Specific Volatility & Precision Normalization
   const isForex = instrument.assetClass === 'forex';
@@ -115,32 +69,74 @@ export function generateStructuredSMCAnalysis(
 
   // Instrument-aware structural SL helpers
   const structuralSLBuffer   = getStructuralSLBuffer(instrument.id, currentATR, pipSize);
-  const minimumRiskDistance  = getMinimumRiskDistance(instrument.id, currentATR);
-  // Legacy: keep volatilityBuffer for non-SL uses (proximity, etc.)
-  const volatilityBuffer = Math.max(pipSize * 3, currentATR * 0.15);
-
   // 2. HTF Bias & Intermediate Trend
-  const htfBias = htfPipeline ? htfPipeline.structure.currentTrend : structure.currentTrend;
+  const htfBias = htfPipeline?.structure.currentTrend ?? 'RANGING';
   const intermediateStructure = structure.currentTrend;
 
   // 3. Liquidity Pools & Sweeps
-  const buysidePools = liquidityPools.filter(p => p.direction === 'BUYSIDE' && p.price > lastPrice).sort((a, b) => a.price - b.price);
-  const sellsidePools = liquidityPools.filter(p => p.direction === 'SELLSIDE' && p.price < lastPrice).sort((a, b) => b.price - a.price);
+  const restingPools = liquidityPools.filter(p => p.status === 'IDENTIFIED');
+  const buysidePools = restingPools.filter(p => p.direction === 'BUYSIDE' && p.price > lastPrice).sort((a, b) => a.price - b.price);
+  const sellsidePools = restingPools.filter(p => p.direction === 'SELLSIDE' && p.price < lastPrice).sort((a, b) => b.price - a.price);
   const nearestBuyside = buysidePools[0] || null;
   const nearestSellside = sellsidePools[0] || null;
   const sweptLiquidity = liquidityPools.filter(p => p.status === 'SWEPT' || p.status === 'SWEPT_CONFIRMED');
-  const recentSweep = sweptLiquidity[sweptLiquidity.length - 1] || null;
+  const recentSweep = sweptLiquidity.filter(p => p.sweepCandleIndex != null &&
+    candles.length - 1 - p.sweepCandleIndex < SWEEP_WINDOW &&
+    !candles.slice(p.sweepCandleIndex).some(c => p.direction === 'SELLSIDE' ? c.close <= p.price : c.close >= p.price)
+  ).sort((a, b) => (b.sweepTimestamp ?? b.timestamp) - (a.sweepTimestamp ?? a.timestamp))[0] ?? null;
 
   // 4. Relevant Active Zones
-  const activeOrderBlocks = orderBlocks.filter(ob => ob.validityStatus === 'ACTIVE' || ob.validityStatus === 'BREAKER');
+  const activeOrderBlocks = orderBlocks.filter(ob => ob.validityStatus === 'ACTIVE');
   const unmitigatedFVGs = fairValueGaps.filter(fvg => !fvg.isMitigated);
 
-  const bullOB = activeOrderBlocks.find(ob => ob.type === 'BULLISH');
-  const bearOB = activeOrderBlocks.find(ob => ob.type === 'BEARISH');
-  const bullBreaker = activeOrderBlocks.find(ob => ob.validityStatus === 'BREAKER' && ob.type === 'BULLISH');
-  const bearBreaker = activeOrderBlocks.find(ob => ob.validityStatus === 'BREAKER' && ob.type === 'BEARISH');
-  const unmitigatedBullFVG = unmitigatedFVGs.find(f => f.type === 'BULLISH');
-  const unmitigatedBearFVG = unmitigatedFVGs.find(f => f.type === 'BEARISH');
+  // Prefer a nearby, still reachable retest over the oldest historical zone.
+  function nearestZone<T>(zones: T[], edge: (zone: T) => number) {
+    return zones.sort((a, b) => Math.abs(edge(a) - lastPrice) - Math.abs(edge(b) - lastPrice))[0];
+  }
+  const bullOB = nearestZone(activeOrderBlocks.filter(ob => ob.type === 'BULLISH' && ob.bottomPrice < lastPrice), ob => ob.topPrice);
+  const bearOB = nearestZone(activeOrderBlocks.filter(ob => ob.type === 'BEARISH' && ob.topPrice > lastPrice), ob => ob.bottomPrice);
+  const bullBreaker = nearestZone(orderBlocks.filter(ob => ob.validityStatus === 'BREAKER' && ob.type === 'BEARISH' && ob.bottomPrice < lastPrice), ob => ob.topPrice);
+  const bearBreaker = nearestZone(orderBlocks.filter(ob => ob.validityStatus === 'BREAKER' && ob.type === 'BULLISH' && ob.topPrice > lastPrice), ob => ob.bottomPrice);
+  const bullGaps = unmitigatedFVGs.filter(f => f.type === 'BULLISH' && f.bottom < lastPrice);
+  const linkedBullGaps = bullGaps.filter(f => f.isAssociatedWithDisplacement);
+  const unmitigatedBullFVG = nearestZone(linkedBullGaps.length ? linkedBullGaps : bullGaps, f => f.top);
+  const bearGaps = unmitigatedFVGs.filter(f => f.type === 'BEARISH' && f.top > lastPrice);
+  const linkedBearGaps = bearGaps.filter(f => f.isAssociatedWithDisplacement);
+  const unmitigatedBearFVG = nearestZone(linkedBearGaps.length ? linkedBearGaps : bearGaps, f => f.bottom);
+
+  // Only use observed levels ahead of both the entry and the current market.
+  // A closer opposing block caps the search, even when a farther pool would pay 2R.
+  function selectTarget(long: boolean, entry: number, stop: number) {
+    type Level = { price: number; type: TradingScenario['tpStructureType']; reason: string; id?: string };
+    const sign = long ? 1 : -1;
+    const ahead = (price: number) => sign * (price - entry) > 0 && sign * (price - lastPrice) > 0;
+    const opposite = long ? 'BEARISH' : 'BULLISH';
+    const levels: Level[] = [];
+    for (const pool of long ? buysidePools : sellsidePools) {
+      levels.push({ price: pool.price, id: pool.id, reason: 'Resting liquidity (' + pool.type + ')',
+        type: pool.type === 'EQH' ? 'EQUAL_HIGHS' : pool.type === 'EQL' ? 'EQUAL_LOWS' : 'EXTERNAL_LIQUIDITY_POOL' });
+    }
+    for (const block of activeOrderBlocks.filter(ob => ob.type === opposite)) {
+      levels.push({ price: long ? block.bottomPrice : block.topPrice, id: block.id,
+        type: 'OPPOSING_ORDER_BLOCK', reason: 'Opposing order block' });
+    }
+    for (const gap of unmitigatedFVGs.filter(fvg => fvg.type === opposite)) {
+      levels.push({ price: long ? gap.bottom : gap.top, id: gap.id,
+        type: 'OPPOSING_FVG', reason: 'Opposing fair value gap' });
+    }
+    if (dealingRange) levels.push({ price: long ? dealingRange.rangeHigh : dealingRange.rangeLow,
+      type: 'DEALING_RANGE_EXPANSION', reason: long ? 'Dealing range high' : 'Dealing range low' });
+
+    levels.sort((a, b) => sign * (a.price - b.price));
+    for (const level of levels) {
+      const price = Number(level.price.toFixed(decimals));
+      if (!ahead(price)) continue;
+      const check = assessLevels(instrument.id, entry, stop, price, currentATR);
+      if (check.valid) return { ...level, price, ratio: check.ratio };
+      if (level.type === 'OPPOSING_ORDER_BLOCK') break;
+    }
+    return undefined;
+  }
 
   // ── 5. STRUCTURE-DRIVEN BULLISH SETUP GENERATION ──────────────────────
   let bullIdentified = false;
@@ -152,13 +148,14 @@ export function generateStructuredSMCAnalysis(
   let bullSourceCandleIds: number[] | undefined = undefined;
 
   // Prioritize concrete structural zones
-  if (unmitigatedBullFVG) {
+  if (unmitigatedBullFVG && rulesetKey !== 'htf_institutional' &&
+      (rulesetKey !== 'standard_smc' || unmitigatedBullFVG.isAssociatedWithDisplacement || !bullOB)) {
     bullIdentified = true;
     bullEntryStructureType = 'FVG';
     bullEntryStructureId = unmitigatedBullFVG.id;
     bullEntryTop = unmitigatedBullFVG.top;
     bullEntryBottom = unmitigatedBullFVG.bottom;
-    bullEntryReason = `Unmitigated Bullish FVG [${bullEntryBottom.toFixed(decimals)} - ${bullEntryTop.toFixed(decimals)}] at displacement origin`;
+    bullEntryReason = `Unmitigated Bullish FVG [${bullEntryBottom.toFixed(decimals)} - ${bullEntryTop.toFixed(decimals)}]`;
     bullSourceCandleIds = [unmitigatedBullFVG.candle1Index, unmitigatedBullFVG.candle3Index];
   } else if (bullOB) {
     bullIdentified = true;
@@ -194,7 +191,7 @@ export function generateStructuredSMCAnalysis(
   }
 
   // Bullish Entry Level (Top of demand zone)
-  const bullEntry = bullIdentified ? bullEntryTop : 0;
+  const bullEntry = bullIdentified ? Number(bullEntryTop.toFixed(decimals)) : 0;
 
   // ── STRUCTURAL BULLISH SL CASCADE ────────────────────────────────────────
   // The SL anchor must be the structural swing extreme that invalidates the
@@ -217,26 +214,24 @@ export function generateStructuredSMCAnalysis(
     // FVG entry: SL must come from the swing low that preceded the displacement,
     // NOT from the FVG bottom (which is inside the entry zone).
     bullSLDispOriginIdx = displacements.find(d =>
-      d.startIndex <= unmitigatedBullFVG.candle2Index && d.endIndex >= unmitigatedBullFVG.candle2Index
+      d.direction === 'BULLISH' && d.startIndex <= unmitigatedBullFVG.candle2Index && d.endIndex >= unmitigatedBullFVG.candle2Index
     )?.startIndex;
-    const dispOriginSwingLow = getDisplacementOriginSwingLow(bullSLDispOriginIdx, structure.swings);
-    if (dispOriginSwingLow !== undefined) {
-      bullSLStructurePrice = dispOriginSwingLow;
-      bullSLStructureType = 'SWING_LOW';
-    } else {
-      // Fallback: dealing range low or nearest swing low
-      const lastLow = structure.swings.filter(s => s.type === 'LOW').pop();
-      bullSLStructurePrice = dealingRange ? dealingRange.rangeLow : (lastLow?.price ?? (bullEntry - currentATR));
-      bullSLStructureType = dealingRange ? 'DEALING_RANGE_EXTREME' : 'SWING_LOW';
-    }
+    const origin = bullSLDispOriginIdx ?? unmitigatedBullFVG.candle2Index;
+    const pivot = precedingSwing(structure.swings, 'LOW', origin);
+    // Protect the entire origin, including a sweep wick on the impulse itself.
+    const wick = Math.min(...candles.slice(Math.min(origin, unmitigatedBullFVG.candle1Index),
+      unmitigatedBullFVG.candle2Index + 1).map(bar => bar.low));
+    const usePivot = pivot !== undefined && pivot < wick;
+    bullSLStructurePrice = usePivot ? pivot : wick;
+    bullSLStructureType = usePivot ? 'SWING_LOW' : 'FVG_INVALIDATION';
   } else if (bullEntryStructureType === 'ORDER_BLOCK' && bullOB) {
     // OB entry: SL below OB bottom. The OB bottom IS the structural invalidation
     // because a close below it destroys the order block entirely.
     bullSLStructurePrice = bullOB.bottomPrice;
     bullSLStructureType = 'ORDER_BLOCK_INVALIDATION';
     // Additionally anchor to the swing low of the displacement origin
-    bullSLDispOriginIdx = displacements.find(d => d.startIndex <= bullOB.originCandleIndex)?.startIndex;
-    const dispOriginSwingLow = getDisplacementOriginSwingLow(bullSLDispOriginIdx, structure.swings);
+    bullSLDispOriginIdx = bullOB.associatedDisplacementIndex ?? bullOB.originCandleIndex;
+    const dispOriginSwingLow = precedingSwing(structure.swings, 'LOW', bullSLDispOriginIdx);
     if (dispOriginSwingLow !== undefined && dispOriginSwingLow < bullOB.bottomPrice) {
       // Use the swing low (deeper) if it's further from entry — more structural
       bullSLStructurePrice = dispOriginSwingLow;
@@ -259,92 +254,47 @@ export function generateStructuredSMCAnalysis(
   const bullSL = bullIdentified ? Number((bullSLStructurePrice - structuralSLBuffer).toFixed(decimals)) : 0;
   const bullSLReason = `Structural invalidation ${structuralSLBuffer.toFixed(decimals)} below ${bullSLStructureType.replace(/_/g, ' ').toLowerCase()} (${bullSLStructurePrice.toFixed(decimals)})`;
 
-  // Bullish Structural Take Profit (Opposing Liquidity)
-  let bullTP1 = 0;
-  let bullTP2 = 0;
-  let bullTPReason = '';
-  let bullTPStructureType: TradingScenario['tpStructureType'] = 'EXTERNAL_LIQUIDITY_POOL';
-  let bullTPStructureId: string | undefined = undefined;
-
-  const validBuysideTargets = liquidityPools.filter(p => p.direction === 'BUYSIDE' && p.price > (bullEntry || lastPrice)).sort((a, b) => a.price - b.price);
-  const opposingBearOB = activeOrderBlocks.find(ob => ob.type === 'BEARISH' && ob.bottomPrice > bullEntry);
-  const opposingBearFVG = unmitigatedFVGs.find(f => f.type === 'BEARISH' && f.bottom > bullEntry);
-
-  if (validBuysideTargets.length > 0) {
-    const primeTarget = validBuysideTargets[validBuysideTargets.length > 1 ? 1 : 0];
-    bullTP2 = primeTarget.price;
-    bullTP1 = validBuysideTargets[0].price;
-    bullTPStructureType = (primeTarget.type === 'EQH' || primeTarget.type === 'PDH' || primeTarget.type === 'PWH') ? 'EQUAL_HIGHS' : 'EXTERNAL_LIQUIDITY_POOL';
-    bullTPStructureId = primeTarget.id;
-    bullTPReason = `Buy-side liquidity pool resting at ${bullTP2.toFixed(decimals)} (${primeTarget.type})`;
-  } else if (opposingBearOB) {
-    bullTP2 = opposingBearOB.bottomPrice;
-    bullTP1 = (bullEntry + bullTP2) / 2;
-    bullTPStructureType = 'OPPOSING_ORDER_BLOCK';
-    bullTPStructureId = opposingBearOB.id;
-    bullTPReason = `Opposing Bearish Order Block supply barrier at ${bullTP2.toFixed(decimals)}`;
-  } else if (opposingBearFVG) {
-    bullTP2 = opposingBearFVG.bottom;
-    bullTP1 = (bullEntry + bullTP2) / 2;
-    bullTPStructureType = 'OPPOSING_FVG';
-    bullTPStructureId = opposingBearFVG.id;
-    bullTPReason = `Opposing Bearish FVG imbalance fill at ${bullTP2.toFixed(decimals)}`;
-  } else if (dealingRange && dealingRange.rangeHigh > bullEntry) {
-    bullTP2 = dealingRange.rangeHigh;
-    bullTP1 = dealingRange.equilibrium > bullEntry ? dealingRange.equilibrium : (bullEntry + bullTP2) / 2;
-    bullTPStructureType = 'DEALING_RANGE_EXPANSION';
-    bullTPReason = `Dealing range premium external high at ${bullTP2.toFixed(decimals)}`;
-  } else {
-    bullIdentified = false;
-  }
-
-  // Bullish Risk / Reward & Entry Distance Validation
-  const bullRisk = bullEntry - bullSL;
-  const bullReward = bullTP2 - bullEntry;
-  const bullRR = (bullRisk > 0 && bullReward > 0) ? Number((bullReward / bullRisk).toFixed(2)) : 0;
+  const bullTarget = bullIdentified ? selectTarget(true, bullEntry, bullSL) : undefined;
+  const bullTP2 = bullTarget?.price ?? 0;
+  const bullTPReason = bullTarget?.reason;
+  const bullTPStructureType = bullTarget?.type ?? 'EXTERNAL_LIQUIDITY_POOL';
+  const bullTPStructureId = bullTarget?.id;
+  const bullReward = bullTarget ? Math.abs(bullEntry - bullTP2) : 0;
+  const bullRR = Number((bullTarget?.ratio ?? 0).toFixed(2));
   const bullEntryDist = Math.abs(lastPrice - bullEntry);
   const bullEntryDistPercent = Number(((bullEntryDist / lastPrice) * 100).toFixed(2));
-  const bullEntryDistATR = Number((bullEntryDist / currentATR).toFixed(2));
+  const bullEntryDistATR = Number((bullEntryDist / (currentATR || instrument.tickSize)).toFixed(2));
 
-  let bullProximity: TradingScenario['entryProximityState'] = 'PENDING';
-  if (bullEntryDistATR <= 0.6 || bullEntryDistPercent <= 0.35) {
-    bullProximity = 'APPROACHING';
-  } else if (bullEntryDistATR > 2.5) {
-    bullProximity = 'TOO_FAR';
-  }
+  const bullProximity = entryProximity(bullEntryDist, currentATR);
 
-  // Hard Geometry Sanity Validation
-  // Minimum risk distance gate: reject if risk < 0.5 ATR (SL too close to entry)
-  const bullRiskTooSmall = bullRisk < minimumRiskDistance;
-  const isBullGeometryValid = bullIdentified && !bullRiskTooSmall && (bullSL < bullEntry) && (bullEntry < bullTP2) && (bullRR >= 1.9);
-  if (!isBullGeometryValid) {
-    if (bullIdentified && bullRiskTooSmall) {
-      console.debug(`[SMCEngine] Bull setup rejected — risk distance ${bullRisk.toFixed(decimals)} < minimum ${minimumRiskDistance.toFixed(decimals)} for ${instrument.id}`);
-    }
-    bullIdentified = false;
-  }
+  const bullLevels = assessLevels(instrument.id, bullEntry, bullSL, bullTP2, currentATR);
+  const isBullGeometryValid = !!bullTarget && bullProximity !== 'TOO_FAR' && bullSL < lastPrice && bullSL < bullEntryBottom;
+  const bullRejection = !bullIdentified ? 'No confirmed entry structure.'
+    : !bullLevels.riskValid ? 'Stop distance is below ' + distanceLabel(instrument.id, bullLevels.minimum) + '.'
+    : bullProximity === 'TOO_FAR' ? 'Entry is too far from the current market.'
+    : !bullTarget ? 'No unobstructed structural target offers at least 2R.'
+    : 'The stop does not protect the full entry zone or has already been reached.';
 
   const lastSwingLow = structure.swings.filter(s => s.type === 'LOW').pop();
-
   const bullishScenario: TradingScenario = {
     id: `scenario-bull-${pipeline.calculationTimestamp}`,
     type: 'BULLISH',
-    probabilityGrade: (isBullGeometryValid && structure.currentTrend === 'BULLISH' && bullProximity !== 'TOO_FAR') ? 'HIGH_PROBABILITY' : 'CONDITIONAL',
+    probabilityGrade: 'CONDITIONAL',
     title: isBullGeometryValid ? 'Bullish Structure-Driven Long Setup' : 'Bullish Scenario (Awaiting Structural Confirmation)',
     narrative: isBullGeometryValid
-      ? `Structural demand established at ${bullEntryReason}. SL anchored at ${bullSL.toFixed(decimals)}. Primary target draw on liquidity at ${bullTP2.toFixed(decimals)} (R:R = 1:${bullRR}).`
-      : 'No actionable bullish setup: Insufficient unmitigated demand structure or invalid risk/reward geometry.',
+      ? `Structural demand established at ${bullEntryReason}. SL anchored at ${bullSL.toFixed(decimals)}. ${bullTarget?.reason} at ${bullTP2.toFixed(decimals)} (R:R = 1:${bullRR}).`
+      : bullRejection,
     conditionsRequired: [
       `Price must hold strictly above structural invalidation at ${bullSL.toFixed(decimals)}`,
       `Orderly retracement into Demand Zone [${bullEntryBottom.toFixed(decimals)} - ${bullEntryTop.toFixed(decimals)}]`,
-      'Lower timeframe rejection candle confirming institutional absorption'
+      'Entry must fill before the target is reached or the setup expires.'
     ],
-    invalidationTrigger: `Decisive candle body close below ${bullSL.toFixed(decimals)} violates bullish order flow.`,
+    invalidationTrigger: `Price at or below ${bullSL.toFixed(decimals)} violates bullish order flow.`,
     invalidationPrice: Number(bullSL.toFixed(decimals)),
-    potentialTargets: [
-      { label: 'Target 1 (Internal Liquidity / Partial TP)', price: Number(bullTP1.toFixed(decimals)), description: 'Internal liquidity / 50% dealing range equilibrium', targetType: 'INTERNAL_LIQUIDITY' },
-      { label: 'Target 2 (Major Buy-Side Liquidity Pool)', price: Number(bullTP2.toFixed(decimals)), description: bullTPReason, targetType: bullTPStructureType, targetStructureId: bullTPStructureId }
-    ],
+    potentialTargets: isBullGeometryValid && bullTarget ? [{
+      label: bullTarget.reason, price: bullTP2, description: bullTarget.reason,
+      targetType: bullTPStructureType, targetStructureId: bullTPStructureId
+    }] : [],
     idealEntryZone: {
       topPrice: Number(bullEntryTop.toFixed(decimals)),
       bottomPrice: Number(bullEntryBottom.toFixed(decimals)),
@@ -356,9 +306,9 @@ export function generateStructuredSMCAnalysis(
     entryStructureId: bullEntryStructureId,
     entryZoneHigh: Number(bullEntryTop.toFixed(decimals)),
     entryZoneLow: Number(bullEntryBottom.toFixed(decimals)),
-    supportingSwing: lastSwingLow ? {
+    supportingSwing: bullSLStructureType === 'SWING_LOW' && bullIdentified ? {
       type: 'SWING_LOW',
-      price: lastSwingLow.price,
+      price: bullSLStructurePrice,
     } : undefined,
     supportingLiquidity: nearestBuyside ? {
       type: 'BUYSIDE',
@@ -370,12 +320,12 @@ export function generateStructuredSMCAnalysis(
     slReason: bullSLReason,
     slStructureType: bullSLStructureType,
     slStructurePrice: Number(bullSLStructurePrice.toFixed(decimals)),
-    slBufferUsed: Number(volatilityBuffer.toFixed(decimals)),
+    slBufferUsed: Number(structuralSLBuffer.toFixed(decimals)),
     tpReason: bullTPReason || 'No structural target identified',
     tpStructureType: bullTPStructureType,
     tpStructureId: bullTPStructureId,
     tpDistanceFromEntry: Number(bullReward.toFixed(decimals)),
-    calculatedRR: bullRR,
+    calculatedRR: isBullGeometryValid ? bullRR : 0,
     currentPriceAtCreation: lastPrice,
     entryDistance: Number(bullEntryDist.toFixed(decimals)),
     entryDistancePercent: bullEntryDistPercent,
@@ -393,13 +343,14 @@ export function generateStructuredSMCAnalysis(
   let bearSourceCandleIds: number[] | undefined = undefined;
 
   // Prioritize concrete structural zones
-  if (unmitigatedBearFVG) {
+  if (unmitigatedBearFVG && rulesetKey !== 'htf_institutional' &&
+      (rulesetKey !== 'standard_smc' || unmitigatedBearFVG.isAssociatedWithDisplacement || !bearOB)) {
     bearIdentified = true;
     bearEntryStructureType = 'FVG';
     bearEntryStructureId = unmitigatedBearFVG.id;
     bearEntryTop = unmitigatedBearFVG.top;
     bearEntryBottom = unmitigatedBearFVG.bottom;
-    bearEntryReason = `Unmitigated Bearish FVG [${bearEntryBottom.toFixed(decimals)} - ${bearEntryTop.toFixed(decimals)}] at displacement origin`;
+    bearEntryReason = `Unmitigated Bearish FVG [${bearEntryBottom.toFixed(decimals)} - ${bearEntryTop.toFixed(decimals)}]`;
     bearSourceCandleIds = [unmitigatedBearFVG.candle1Index, unmitigatedBearFVG.candle3Index];
   } else if (bearOB) {
     bearIdentified = true;
@@ -435,7 +386,7 @@ export function generateStructuredSMCAnalysis(
   }
 
   // Bearish Entry Level (Bottom of supply zone)
-  const bearEntry = bearIdentified ? bearEntryBottom : 0;
+  const bearEntry = bearIdentified ? Number(bearEntryBottom.toFixed(decimals)) : 0;
 
   // ── STRUCTURAL BEARISH SL CASCADE ────────────────────────────────────────
   // The SL anchor must be the structural swing extreme that invalidates the
@@ -452,24 +403,23 @@ export function generateStructuredSMCAnalysis(
     // FVG entry: SL must come from the swing HIGH that preceded the displacement,
     // NOT from the FVG top (which is inside the entry zone).
     bearSLDispOriginIdx = displacements.find(d =>
-      d.startIndex <= unmitigatedBearFVG.candle2Index && d.endIndex >= unmitigatedBearFVG.candle2Index
+      d.direction === 'BEARISH' && d.startIndex <= unmitigatedBearFVG.candle2Index && d.endIndex >= unmitigatedBearFVG.candle2Index
     )?.startIndex;
-    const dispOriginSwingHigh = getDisplacementOriginSwingHigh(bearSLDispOriginIdx, structure.swings);
-    if (dispOriginSwingHigh !== undefined) {
-      bearSLStructurePrice = dispOriginSwingHigh;
-      bearSLStructureType = 'SWING_HIGH';
-    } else {
-      const lastHigh = structure.swings.filter(s => s.type === 'HIGH').pop();
-      bearSLStructurePrice = dealingRange ? dealingRange.rangeHigh : (lastHigh?.price ?? (bearEntry + currentATR));
-      bearSLStructureType = dealingRange ? 'DEALING_RANGE_EXTREME' : 'SWING_HIGH';
-    }
+    const origin = bearSLDispOriginIdx ?? unmitigatedBearFVG.candle2Index;
+    const pivot = precedingSwing(structure.swings, 'HIGH', origin);
+    // Protect the entire origin, including a sweep wick on the impulse itself.
+    const wick = Math.max(...candles.slice(Math.min(origin, unmitigatedBearFVG.candle1Index),
+      unmitigatedBearFVG.candle2Index + 1).map(bar => bar.high));
+    const usePivot = pivot !== undefined && pivot > wick;
+    bearSLStructurePrice = usePivot ? pivot : wick;
+    bearSLStructureType = usePivot ? 'SWING_HIGH' : 'FVG_INVALIDATION';
   } else if (bearEntryStructureType === 'ORDER_BLOCK' && bearOB) {
     // OB entry: SL above OB top. A close above OB top destroys the bearish thesis.
     bearSLStructurePrice = bearOB.topPrice;
     bearSLStructureType = 'ORDER_BLOCK_INVALIDATION';
     // Additionally anchor to the swing high of the displacement origin if higher
-    bearSLDispOriginIdx = displacements.find(d => d.startIndex <= bearOB.originCandleIndex)?.startIndex;
-    const dispOriginSwingHigh = getDisplacementOriginSwingHigh(bearSLDispOriginIdx, structure.swings);
+    bearSLDispOriginIdx = bearOB.associatedDisplacementIndex ?? bearOB.originCandleIndex;
+    const dispOriginSwingHigh = precedingSwing(structure.swings, 'HIGH', bearSLDispOriginIdx);
     if (dispOriginSwingHigh !== undefined && dispOriginSwingHigh > bearOB.topPrice) {
       bearSLStructurePrice = dispOriginSwingHigh;
       bearSLStructureType = 'SWING_HIGH';
@@ -489,92 +439,47 @@ export function generateStructuredSMCAnalysis(
   const bearSL = bearIdentified ? Number((bearSLStructurePrice + structuralSLBuffer).toFixed(decimals)) : 0;
   const bearSLReason = `Structural invalidation ${structuralSLBuffer.toFixed(decimals)} above ${bearSLStructureType.replace(/_/g, ' ').toLowerCase()} (${bearSLStructurePrice.toFixed(decimals)})`;
 
-  // Bearish Structural Take Profit (Opposing Liquidity)
-  let bearTP1 = 0;
-  let bearTP2 = 0;
-  let bearTPReason = '';
-  let bearTPStructureType: TradingScenario['tpStructureType'] = 'EXTERNAL_LIQUIDITY_POOL';
-  let bearTPStructureId: string | undefined = undefined;
-
-  const validSellsideTargets = liquidityPools.filter(p => p.direction === 'SELLSIDE' && p.price < (bearEntry || lastPrice)).sort((a, b) => b.price - a.price);
-  const opposingBullOB = activeOrderBlocks.find(ob => ob.type === 'BULLISH' && ob.topPrice < bearEntry);
-  const opposingBullFVG = unmitigatedFVGs.find(f => f.type === 'BULLISH' && f.top < bearEntry);
-
-  if (validSellsideTargets.length > 0) {
-    const primeTarget = validSellsideTargets[validSellsideTargets.length > 1 ? 1 : 0];
-    bearTP2 = primeTarget.price;
-    bearTP1 = validSellsideTargets[0].price;
-    bearTPStructureType = (primeTarget.type === 'EQL' || primeTarget.type === 'PDL' || primeTarget.type === 'PWL') ? 'EQUAL_LOWS' : 'EXTERNAL_LIQUIDITY_POOL';
-    bearTPStructureId = primeTarget.id;
-    bearTPReason = `Sell-side liquidity pool resting at ${bearTP2.toFixed(decimals)} (${primeTarget.type})`;
-  } else if (opposingBullOB) {
-    bearTP2 = opposingBullOB.topPrice;
-    bearTP1 = (bearEntry + bearTP2) / 2;
-    bearTPStructureType = 'OPPOSING_ORDER_BLOCK';
-    bearTPStructureId = opposingBullOB.id;
-    bearTPReason = `Opposing Bullish Order Block demand barrier at ${bearTP2.toFixed(decimals)}`;
-  } else if (opposingBullFVG) {
-    bearTP2 = opposingBullFVG.top;
-    bearTP1 = (bearEntry + bearTP2) / 2;
-    bearTPStructureType = 'OPPOSING_FVG';
-    bearTPStructureId = opposingBullFVG.id;
-    bearTPReason = `Opposing Bullish FVG imbalance fill at ${bearTP2.toFixed(decimals)}`;
-  } else if (dealingRange && dealingRange.rangeLow < bearEntry) {
-    bearTP2 = dealingRange.rangeLow;
-    bearTP1 = dealingRange.equilibrium < bearEntry ? dealingRange.equilibrium : (bearEntry + bearTP2) / 2;
-    bearTPStructureType = 'DEALING_RANGE_EXPANSION';
-    bearTPReason = `Dealing range discount external low at ${bearTP2.toFixed(decimals)}`;
-  } else {
-    bearIdentified = false;
-  }
-
-  // Bearish Risk / Reward & Entry Distance Validation
-  const bearRisk = bearSL - bearEntry;
-  const bearReward = bearEntry - bearTP2;
-  const bearRR = (bearRisk > 0 && bearReward > 0) ? Number((bearReward / bearRisk).toFixed(2)) : 0;
+  const bearTarget = bearIdentified ? selectTarget(false, bearEntry, bearSL) : undefined;
+  const bearTP2 = bearTarget?.price ?? 0;
+  const bearTPReason = bearTarget?.reason;
+  const bearTPStructureType = bearTarget?.type ?? 'EXTERNAL_LIQUIDITY_POOL';
+  const bearTPStructureId = bearTarget?.id;
+  const bearReward = bearTarget ? Math.abs(bearEntry - bearTP2) : 0;
+  const bearRR = Number((bearTarget?.ratio ?? 0).toFixed(2));
   const bearEntryDist = Math.abs(lastPrice - bearEntry);
   const bearEntryDistPercent = Number(((bearEntryDist / lastPrice) * 100).toFixed(2));
-  const bearEntryDistATR = Number((bearEntryDist / currentATR).toFixed(2));
+  const bearEntryDistATR = Number((bearEntryDist / (currentATR || instrument.tickSize)).toFixed(2));
 
-  let bearProximity: TradingScenario['entryProximityState'] = 'PENDING';
-  if (bearEntryDistATR <= 0.6 || bearEntryDistPercent <= 0.35) {
-    bearProximity = 'APPROACHING';
-  } else if (bearEntryDistATR > 2.5) {
-    bearProximity = 'TOO_FAR';
-  }
+  const bearProximity = entryProximity(bearEntryDist, currentATR);
 
-  // Hard Geometry Sanity Validation
-  // Minimum risk distance gate: reject if risk < 0.5 ATR (SL too close to entry)
-  const bearRiskTooSmall = bearRisk < minimumRiskDistance;
-  const isBearGeometryValid = bearIdentified && !bearRiskTooSmall && (bearTP2 < bearEntry) && (bearEntry < bearSL) && (bearRR >= 1.9);
-  if (!isBearGeometryValid) {
-    if (bearIdentified && bearRiskTooSmall) {
-      console.debug(`[SMCEngine] Bear setup rejected — risk distance ${bearRisk.toFixed(decimals)} < minimum ${minimumRiskDistance.toFixed(decimals)} for ${instrument.id}`);
-    }
-    bearIdentified = false;
-  }
+  const bearLevels = assessLevels(instrument.id, bearEntry, bearSL, bearTP2, currentATR);
+  const isBearGeometryValid = !!bearTarget && bearProximity !== 'TOO_FAR' && bearSL > lastPrice && bearSL > bearEntryTop;
+  const bearRejection = !bearIdentified ? 'No confirmed entry structure.'
+    : !bearLevels.riskValid ? 'Stop distance is below ' + distanceLabel(instrument.id, bearLevels.minimum) + '.'
+    : bearProximity === 'TOO_FAR' ? 'Entry is too far from the current market.'
+    : !bearTarget ? 'No unobstructed structural target offers at least 2R.'
+    : 'The stop does not protect the full entry zone or has already been reached.';
 
   const lastSwingHigh = structure.swings.filter(s => s.type === 'HIGH').pop();
-
   const bearishScenario: TradingScenario = {
     id: `scenario-bear-${pipeline.calculationTimestamp}`,
     type: 'BEARISH',
-    probabilityGrade: (isBearGeometryValid && structure.currentTrend === 'BEARISH' && bearProximity !== 'TOO_FAR') ? 'HIGH_PROBABILITY' : 'CONDITIONAL',
+    probabilityGrade: 'CONDITIONAL',
     title: isBearGeometryValid ? 'Bearish Structure-Driven Short Setup' : 'Bearish Scenario (Awaiting Structural Confirmation)',
     narrative: isBearGeometryValid
-      ? `Structural supply established at ${bearEntryReason}. SL anchored at ${bearSL.toFixed(decimals)}. Primary target draw on liquidity at ${bearTP2.toFixed(decimals)} (R:R = 1:${bearRR}).`
-      : 'No actionable bearish setup: Insufficient unmitigated supply structure or invalid risk/reward geometry.',
+      ? `Structural supply established at ${bearEntryReason}. SL anchored at ${bearSL.toFixed(decimals)}. ${bearTarget?.reason} at ${bearTP2.toFixed(decimals)} (R:R = 1:${bearRR}).`
+      : bearRejection,
     conditionsRequired: [
       `Price must hold strictly below structural invalidation at ${bearSL.toFixed(decimals)}`,
       `Orderly retracement into Supply Zone [${bearEntryBottom.toFixed(decimals)} - ${bearEntryTop.toFixed(decimals)}]`,
-      'Bearish Market Structure Shift (MSS) or rejection candle confirming supply emergence'
+      'Entry must fill before the target is reached or the setup expires.'
     ],
-    invalidationTrigger: `Decisive candle body close above ${bearSL.toFixed(decimals)} violates bearish order flow.`,
+    invalidationTrigger: `Price at or above ${bearSL.toFixed(decimals)} violates bearish order flow.`,
     invalidationPrice: Number(bearSL.toFixed(decimals)),
-    potentialTargets: [
-      { label: 'Target 1 (Internal Liquidity / Partial TP)', price: Number(bearTP1.toFixed(decimals)), description: 'Internal liquidity / 50% dealing range equilibrium', targetType: 'INTERNAL_LIQUIDITY' },
-      { label: 'Target 2 (Major Sell-Side Liquidity Pool)', price: Number(bearTP2.toFixed(decimals)), description: bearTPReason, targetType: bearTPStructureType, targetStructureId: bearTPStructureId }
-    ],
+    potentialTargets: isBearGeometryValid && bearTarget ? [{
+      label: bearTarget.reason, price: bearTP2, description: bearTarget.reason,
+      targetType: bearTPStructureType, targetStructureId: bearTPStructureId
+    }] : [],
     idealEntryZone: {
       topPrice: Number(bearEntryTop.toFixed(decimals)),
       bottomPrice: Number(bearEntryBottom.toFixed(decimals)),
@@ -586,9 +491,9 @@ export function generateStructuredSMCAnalysis(
     entryStructureId: bearEntryStructureId,
     entryZoneHigh: Number(bearEntryTop.toFixed(decimals)),
     entryZoneLow: Number(bearEntryBottom.toFixed(decimals)),
-    supportingSwing: lastSwingHigh ? {
+    supportingSwing: bearSLStructureType === 'SWING_HIGH' && bearIdentified ? {
       type: 'SWING_HIGH',
-      price: lastSwingHigh.price,
+      price: bearSLStructurePrice,
     } : undefined,
     supportingLiquidity: nearestSellside ? {
       type: 'SELLSIDE',
@@ -600,12 +505,12 @@ export function generateStructuredSMCAnalysis(
     slReason: bearSLReason,
     slStructureType: bearSLStructureType,
     slStructurePrice: Number(bearSLStructurePrice.toFixed(decimals)),
-    slBufferUsed: Number(volatilityBuffer.toFixed(decimals)),
+    slBufferUsed: Number(structuralSLBuffer.toFixed(decimals)),
     tpReason: bearTPReason || 'No structural target identified',
     tpStructureType: bearTPStructureType,
     tpStructureId: bearTPStructureId,
     tpDistanceFromEntry: Number(bearReward.toFixed(decimals)),
-    calculatedRR: bearRR,
+    calculatedRR: isBearGeometryValid ? bearRR : 0,
     currentPriceAtCreation: lastPrice,
     entryDistance: Number(bearEntryDist.toFixed(decimals)),
     entryDistancePercent: bearEntryDistPercent,
@@ -617,19 +522,19 @@ export function generateStructuredSMCAnalysis(
   const bulletPoints: string[] = [];
   const conflictingSignals: string[] = [];
 
-  bulletPoints.push(`${htfBias} higher-timeframe market structure context`);
-  if (structure.lastBOS) bulletPoints.push(`Confirmed BOS in ${structure.lastBOS.direction.toLowerCase()} direction at ${structure.lastBOS.breakPrice.toFixed(decimals)}`);
-  if (structure.lastMSS) bulletPoints.push(`Confirmed Market Structure Shift (MSS) at ${structure.lastMSS.breakPrice.toFixed(decimals)}`);
+  const latestBreak = structure.breaks[structure.breaks.length - 1];
+  bulletPoints.push(htfPipeline ? `${htfPipeline.timeframe} structure is ${htfBias}.` : 'Higher timeframe unavailable.');
+  if (latestBreak) bulletPoints.push(`Latest ${timeframe} break was a ${latestBreak.direction} ${latestBreak.breakType} at ${latestBreak.breakPrice.toFixed(decimals)}.`);
   if (recentSweep) bulletPoints.push(`Recent ${recentSweep.direction.toLowerCase()} liquidity sweep at ${recentSweep.price.toFixed(decimals)} (${recentSweep.status})`);
   if (unmitigatedBullFVG) bulletPoints.push(`Active unmitigated Bullish FVG [${unmitigatedBullFVG.bottom.toFixed(decimals)} - ${unmitigatedBullFVG.top.toFixed(decimals)}]`);
   if (unmitigatedBearFVG) bulletPoints.push(`Active unmitigated Bearish FVG [${unmitigatedBearFVG.bottom.toFixed(decimals)} - ${unmitigatedBearFVG.top.toFixed(decimals)}]`);
   if (dealingRange) bulletPoints.push(`Price is situated in ${dealingRange.currentZone} zone of dealing range [${dealingRange.rangeLow.toFixed(decimals)} - ${dealingRange.rangeHigh.toFixed(decimals)}]`);
 
   if (htfBias === 'BULLISH' && structure.currentTrend === 'BEARISH') {
-    conflictingSignals.push('HTF Macro Trend is Bullish while local structure is currently printing Lower Lows (Counter-trend retracement).');
+    conflictingSignals.push('The higher timeframe is bullish and local structure is bearish.');
   }
   if (htfBias === 'BEARISH' && structure.currentTrend === 'BULLISH') {
-    conflictingSignals.push('HTF Macro Trend is Bearish while local structure is printing Higher Highs (Potential deep retracement or trend reversal).');
+    conflictingSignals.push('The higher timeframe is bearish and local structure is bullish.');
   }
   if (dealingRange?.currentZone === 'PREMIUM' && structure.currentTrend === 'BULLISH') {
     conflictingSignals.push('Price is in Premium zone: Long entries carry higher risk without deep retracement to discount demand.');
@@ -638,72 +543,17 @@ export function generateStructuredSMCAnalysis(
     conflictingSignals.push('Price is in Discount zone: Short entries carry higher risk without retracement to premium supply.');
   }
 
-  const isSetupActive = isBullGeometryValid || isBearGeometryValid;
-
-  const scoreComponents: SetupScoreComponent[] = [
-    {
-      category: 'HTF Trend Alignment',
-      score: htfBias === structure.currentTrend ? 9 : 4,
-      maxScore: 10,
-      weight: 0.20,
-      reason: htfBias === structure.currentTrend ? 'Strong confluence between HTF bias and execution timeframe' : 'Execution timeframe is in counter-trend retracement',
-      isPositive: htfBias === structure.currentTrend
-    },
-    {
-      category: 'Market Structure Confirmation',
-      score: structure.lastMSS ? 10 : structure.lastBOS ? 8 : 4,
-      maxScore: 10,
-      weight: 0.20,
-      reason: structure.lastMSS ? 'Confirmed Market Structure Shift (MSS) with displacement close' : structure.lastBOS ? 'Confirmed Break of Structure (BOS)' : 'No recent structural break confirmed',
-      isPositive: !!(structure.lastMSS || structure.lastBOS)
-    },
-    {
-      category: 'Institutional Structure & Zones',
-      score: isSetupActive ? 9 : 3,
-      maxScore: 10,
-      weight: 0.20,
-      reason: isSetupActive ? 'Legitimate institutional FVG or Order Block identified with structural invalidation' : 'No clean unmitigated FVG or Order Block identified',
-      isPositive: isSetupActive
-    },
-    {
-      category: 'Liquidity Sweep State',
-      score: recentSweep?.status === 'SWEPT_CONFIRMED' ? 10 : recentSweep?.status === 'SWEPT' ? 7 : 4,
-      maxScore: 10,
-      weight: 0.15,
-      reason: recentSweep ? `${recentSweep.type} pool swept with rejection` : 'No clean liquidity sweep identified immediately preceding current price',
-      isPositive: !!recentSweep
-    },
-    {
-      category: 'Session Confluence',
-      score: sessionStatus.activeOverlap ? 10 : sessionStatus.currentSessions.some(s => s.isActive) ? 8 : 5,
-      maxScore: 10,
-      weight: 0.10,
-      reason: sessionStatus.activeOverlap ? 'High institutional volume during London/NY Overlap' : 'Active major trading session',
-      isPositive: sessionStatus.currentSessions.some(s => s.isActive)
-    },
-    {
-      category: 'Macro Economic Risk',
-      score: news.hasImminentHighImpactEvent ? 2 : 9,
-      maxScore: 10,
-      weight: 0.15,
-      reason: news.hasImminentHighImpactEvent ? 'High-impact scheduled event imminent (spread/volatility risk)' : 'No imminent high-impact macro disruptions in next 60m',
-      isPositive: !news.hasImminentHighImpactEvent
-    }
-  ];
-
-  const rawWeightedScore = Math.round(
-    scoreComponents.reduce((acc, c) => acc + (c.score / c.maxScore) * c.weight * 100, 0)
-  );
-
-  const totalWeightedScore = isSetupActive ? rawWeightedScore : Math.min(55, rawWeightedScore);
-  const grade = totalWeightedScore >= 85 ? 'A+' : totalWeightedScore >= 75 ? 'A' : totalWeightedScore >= 60 ? 'B' : 'C';
-
-  const setupQuality: SetupQualityScore = {
-    totalScore: totalWeightedScore,
-    grade,
-    components: scoreComponents,
-    summary: `Setup Quality Grade: ${grade} (${totalWeightedScore}/100). ${scoreComponents.filter(c => !c.isPositive).map(c => c.reason).join('. ')}`
-  };
+  const longQuality = assessScenario(bullishScenario, pipeline, htfPipeline, news, rulesetKey);
+  const shortQuality = assessScenario(bearishScenario, pipeline, htfPipeline, news, rulesetKey);
+  const setupQuality = htfBias === 'BULLISH' ? longQuality : htfBias === 'BEARISH' ? shortQuality :
+    longQuality.totalScore >= shortQuality.totalScore ? longQuality : shortQuality;
+  const primary = htfBias === 'BULLISH' ? bullishScenario : htfBias === 'BEARISH' ? bearishScenario : undefined;
+  if (primary?.isStructureIdentified) {
+    bulletPoints.unshift(primary.entryReason, primary.slReason, primary.tpReason);
+  }
+  const nextTargetSummary = primary?.isStructureIdentified
+    ? `${primary.tpReason} at ${primary.potentialTargets[0].price.toFixed(decimals)} (${primary.calculatedRR}R).`
+    : 'No qualifying target in the higher-timeframe direction.';
 
   return {
     analysisId: `analysis-${instrument.id}-${timeframe}-${pipeline.calculationTimestamp}`,
@@ -712,17 +562,17 @@ export function generateStructuredSMCAnalysis(
     symbol: instrument.symbol,
     currentPrice: lastPrice,
     timeframeHierarchy: {
-      higher: htfPipeline?.timeframe || '4H',
+      higher: htfPipeline?.timeframe ?? 'Unavailable',
       intermediate: timeframe,
-      setup: '15M',
-      entry: '5M'
+      setup: timeframe,
+      entry: 'Not evaluated'
     },
-    rulesetUsed: ruleset.name,
+    rulesetUsed: ruleset?.name ?? 'Unknown strategy',
     marketOverview: {
       htfBias,
       intermediateStructure,
-      lowerTimeframeStatus: structure.lastMSS ? 'MSS in progress' : 'Consolidating in dealing range',
-      summary: `Market condition is currently ${structure.currentTrend.toLowerCase()} on the ${timeframe} timeframe. HTF context is ${htfBias.toLowerCase()}. Price is trading at ${lastPrice.toFixed(decimals)} within the ${dealingRange?.currentZone || 'active'} dealing range.`
+      lowerTimeframeStatus: 'Not evaluated',
+      summary: `${timeframe} structure is ${structure.currentTrend.toLowerCase()}. Last close ${lastPrice.toFixed(decimals)}. ${dealingRange ? 'Range zone ' + dealingRange.currentZone + '.' : 'No active dealing range.'}`
     },
     structuralEvidence: {
       bulletPoints,
@@ -733,7 +583,7 @@ export function generateStructuredSMCAnalysis(
       nearestSellside,
       majorLiquidityPools: liquidityPools,
       sweptLiquidity,
-      nextTargetSummary: `Primary draw on liquidity is resting at ${structure.currentTrend === 'BULLISH' ? (bullTP2 > 0 ? bullTP2.toFixed(decimals) + ' (Buy-side)' : 'None') : (bearTP2 > 0 ? bearTP2.toFixed(decimals) + ' (Sell-side)' : 'None')}.`
+      nextTargetSummary
     },
     relevantZones: {
       activeOrderBlocks,
@@ -747,7 +597,7 @@ export function generateStructuredSMCAnalysis(
     },
     sessionContext: {
       activeSessions: sessionStatus.currentSessions.filter(s => s.isActive),
-      sessionNotes: sessionStatus.activeOverlap ? 'Currently in high-volume London/New York overlap window.' : `Active session(s): ${sessionStatus.currentSessions.filter(s => s.isActive).map(s => s.displayName).join(', ') || 'Off-peak'}.`
+      sessionNotes: sessionStatus.activeOverlap ? 'Inside the London/New York overlap window.' : `Active session(s): ${sessionStatus.currentSessions.filter(s => s.isActive).map(s => s.displayName).join(', ') || 'Off-peak'}.`
     },
     scenarios: {
       bullish: bullishScenario,
@@ -758,7 +608,9 @@ export function generateStructuredSMCAnalysis(
       {
         concept: 'Market Structure & Swings',
         explanation: 'SMC relies on sequences of Higher Highs / Higher Lows (bullish) and Lower Highs / Lower Lows (bearish). Structural breaks are confirmed strictly by candle body closes beyond swing extremes.',
-        chartApplication: `On this chart, the last confirmed swing high is at ${(dealingRange?.rangeHigh || 0).toFixed(decimals)} and swing low is at ${(dealingRange?.rangeLow || 0).toFixed(decimals)}.`
+        chartApplication: lastSwingHigh && lastSwingLow
+          ? `Last confirmed high ${lastSwingHigh.price.toFixed(decimals)} and low ${lastSwingLow.price.toFixed(decimals)}.`
+          : 'No complete pair of confirmed swings yet.'
       },
       {
         concept: 'Fair Value Gap (FVG)',

@@ -49,116 +49,46 @@ export function analyzeMarketStructure(
   let currentTrend: 'BULLISH' | 'BEARISH' | 'RANGING' = 'RANGING';
   let internalTrend: 'BULLISH' | 'BEARISH' | 'RANGING' = 'RANGING';
 
-  // 3. Process candles chronologically forward (Zero Look-Ahead Bias)
-  const confirmedSwings: SwingPoint[] = [];
-
-  for (let cIdx = 0; cIdx < candles.length; cIdx++) {
-    const candle = candles[cIdx];
-    let candleAlreadyBroke = false; // Guard: only one structural break per candle
-
-    // Only make swings available for breaks once their right lookback bars have actually closed
-    const newlyConfirmed = externalSwings.filter(s => (s.confirmationIndex ?? (s.index + swingSensitivityHTF.right)) === cIdx);
-    confirmedSwings.push(...newlyConfirmed);
-
-    // Active un-broken swing highs and lows
-    const activeHighs = confirmedSwings.filter(s => s.type === 'HIGH' && !breaks.some(b => b.brokenSwing.id === s.id));
-    const activeLows = confirmedSwings.filter(s => s.type === 'LOW' && !breaks.some(b => b.brokenSwing.id === s.id));
-
-    const recentHigh = activeHighs[activeHighs.length - 1];
-    const recentLow = activeLows[activeLows.length - 1];
-
-    // ── Bullish Break Evaluation (Breaking Swing High) ────────────────
-    if (!candleAlreadyBroke && recentHigh && cIdx > (recentHigh.confirmationIndex ?? recentHigh.index)) {
-      const isBreakByClose = candle.close > recentHigh.price;
-      const isBreakByWick = candle.high > recentHigh.price;
-      const isValidBreak = requireBodyClose ? isBreakByClose : isBreakByWick;
-
-      if (isValidBreak) {
-        const candleRange = Math.max(0.00001, candle.high - candle.low);
-        const bodySize = Math.max(0, candle.close - candle.open);
-        const isDisplacementBody = (bodySize / candleRange) >= 0.55 && isBreakByClose;
-
-        const isReversal = currentTrend === 'BEARISH';
-        let breakType: 'BOS' | 'CHOCH' | 'MSS' = 'BOS';
-
-        if (isReversal) {
-          breakType = isDisplacementBody ? 'MSS' : 'CHOCH';
-        } else {
-          breakType = 'BOS';
-        }
-
-        breaks.push({
-          id: `break-${breakType}-${candle.timestamp}`,
-          breakType,
-          direction: 'BULLISH',
-          brokenSwing: recentHigh,
-          breakingCandleIndex: cIdx,
-          breakingTimestamp: candle.timestamp,
-          breakPrice: recentHigh.price,
-          candleClosePrice: candle.close,
-          isWickBreakOnly: !isBreakByClose && isBreakByWick,
-          timeframe,
-          confidence: isBreakByClose ? (isDisplacementBody ? 95 : 85) : 60,
-          description: `${breakType} Bullish: Price closed decisively above confirmed swing high with ${isDisplacementBody ? 'strong institutional displacement' : 'structural break'}.`,
-        });
-
-        currentTrend = 'BULLISH';
-        candleAlreadyBroke = true;
-      }
+  // A close can cross several pivots. Retire them together and emit one event.
+  const active = new Set<SwingPoint>();
+  let nextSwing = 0;
+  for (const [i, bar] of candles.entries()) {
+    while (nextSwing < externalSwings.length && externalSwings[nextSwing].confirmationIndex! < i) {
+      active.add(externalSwings[nextSwing++]);
     }
-
-    // ── Bearish Break Evaluation (Breaking Swing Low) ─────────────────
-    if (!candleAlreadyBroke && recentLow && cIdx > (recentLow.confirmationIndex ?? recentLow.index)) {
-      const isBreakByClose = candle.close < recentLow.price;
-      const isBreakByWick = candle.low < recentLow.price;
-      const isValidBreak = requireBodyClose ? isBreakByClose : isBreakByWick;
-
-      if (isValidBreak) {
-        const candleRange = Math.max(0.00001, candle.high - candle.low);
-        const bodySize = Math.max(0, candle.open - candle.close);
-        const isDisplacementBody = (bodySize / candleRange) >= 0.55 && isBreakByClose;
-
-        const isReversal = currentTrend === 'BULLISH';
-        let breakType: 'BOS' | 'CHOCH' | 'MSS' = 'BOS';
-
-        if (isReversal) {
-          breakType = isDisplacementBody ? 'MSS' : 'CHOCH';
-        } else {
-          breakType = 'BOS';
-        }
-
-        breaks.push({
-          id: `break-${breakType}-${candle.timestamp}`,
-          breakType,
-          direction: 'BEARISH',
-          brokenSwing: recentLow,
-          breakingCandleIndex: cIdx,
-          breakingTimestamp: candle.timestamp,
-          breakPrice: recentLow.price,
-          candleClosePrice: candle.close,
-          isWickBreakOnly: !isBreakByClose && isBreakByWick,
-          timeframe,
-          confidence: isBreakByClose ? (isDisplacementBody ? 95 : 85) : 60,
-          description: `${breakType} Bearish: Price closed decisively below confirmed swing low with ${isDisplacementBody ? 'strong institutional displacement' : 'structural break'}.`,
-        });
-
-        currentTrend = 'BEARISH';
-        candleAlreadyBroke = true;
-      }
-    }
+    const crossed = [...active].filter(swing => swing.type === 'HIGH'
+      ? (requireBodyClose ? bar.close : bar.high) > swing.price
+      : (requireBodyClose ? bar.close : bar.low) < swing.price);
+    if (!crossed.length) continue;
+    for (const swing of crossed) active.delete(swing);
+    const closed = crossed.filter(s => s.type === 'HIGH' ? bar.close > s.price : bar.close < s.price);
+    // An outside wick through both sides gives no direction without a closing break.
+    if (!closed.length && crossed.some(s => s.type !== crossed[0].type)) continue;
+    const candidates = closed.length ? closed : crossed;
+    const brokenSwing = candidates[candidates.length - 1];
+    const bullish = brokenSwing.type === 'HIGH';
+    const direction = bullish ? 'BULLISH' : 'BEARISH';
+    const reversal = currentTrend !== 'RANGING' && direction !== currentTrend;
+    const body = bullish ? bar.close - bar.open : bar.open - bar.close;
+    const impulse = closed.length > 0 && body > 0 && body >= (bar.high - bar.low) * 0.55;
+    const breakType = reversal ? (impulse ? 'MSS' : 'CHOCH') : 'BOS';
+    breaks.push({
+      id: `break-${breakType}-${bar.timestamp}`,
+      breakType, direction, brokenSwing, breakingCandleIndex: i,
+      breakingTimestamp: bar.timestamp, breakPrice: brokenSwing.price, candleClosePrice: bar.close,
+      isWickBreakOnly: !closed.length, timeframe,
+      confidence: closed.length ? (impulse ? 95 : 85) : 60,
+      description: `${breakType} ${direction}: ${closed.length ? 'Close' : 'Wick'} ${bullish ? 'above' : 'below'} confirmed swing at ${brokenSwing.price}.`,
+    });
+    currentTrend = direction;
   }
 
-  // 4. Derive Internal Trend from the last 3 internal swings
-  const last3Internal = internalSwings.slice(-3);
-  if (last3Internal.length >= 2) {
-    const last = last3Internal[last3Internal.length - 1];
-    const prev = last3Internal[last3Internal.length - 2];
-    if (last.price > prev.price && last.type === 'HIGH') {
-      internalTrend = 'BULLISH';
-    } else if (last.price < prev.price && last.type === 'LOW') {
-      internalTrend = 'BEARISH';
-    }
-  }
+  const highs = internalSwings.filter(s => s.type === 'HIGH');
+  const lows = internalSwings.filter(s => s.type === 'LOW');
+  const high = highs[highs.length - 1]?.subType;
+  const low = lows[lows.length - 1]?.subType;
+  if (high === 'HH' && low === 'HL') internalTrend = 'BULLISH';
+  if (high === 'LH' && low === 'LL') internalTrend = 'BEARISH';
 
   const lastBOS = [...breaks].reverse().find(b => b.breakType === 'BOS');
   const lastCHoCH = [...breaks].reverse().find(b => b.breakType === 'CHOCH');

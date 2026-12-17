@@ -220,7 +220,7 @@ async function runLifecycleTests() {
     entryPrice: 1.0920,
     stopLossPrice: 1.0950,
     invalidationPrice: 1.0950,
-    targetPrice: 1.0850,
+    targetPrice: 1.0800,
   });
   await setupJ1.save();
   await setupJ2.save();
@@ -232,6 +232,10 @@ async function runLifecycleTests() {
   // J2 (Short setup) is evaluated with same tick -> should still be WAITING_FOR_ENTRY
   await evaluateAnalysisOutcome(setupJ2, [], { price: 1.0820, bid: 1.0819, ask: 1.0820 });
   assert(setupJ2.outcome.status === 'WAITING_FOR_ENTRY', 'TEST J.2: Short setup remains valid and waiting (unaffected by J1)');
+
+  await evaluateAnalysisOutcome(setupJ2, [], {price:1.0799, bid:1.0798, ask:1.0800});
+  assert(setupJ2.outcome.status === 'INVALIDATED' && setupJ2.outcome.triggerPrice === 1.0800,
+    'TEST J.3: The short cancels when its own target trades before entry');
 
   // Clean up test documents
   await Analysis.deleteMany({ analysisId: { $regex: /^TEST-/ } });

@@ -27,8 +27,9 @@ export async function analyzeChartScreenshot(
     const res = await analyzeChartScreenshotViaBackend(imageBase64);
     if (res && res.visionSessionId) {
       const data = res;
+      if (!data.isQualitySufficient) throw new Error(data.qualityMessage);
 
-      const annotations: VisionAnnotationItem[] = (data.annotations || []).map((a: any) => ({
+      const annotations: VisionAnnotationItem[] = (data.annotations || []).map((a) => ({
         id: a.id,
         type: a.type,
         label: a.label,
@@ -42,12 +43,12 @@ export async function analyzeChartScreenshot(
       }));
 
       let setup: VisionSetup | undefined;
-      if (data.setupScenario) {
+      if (data.setupScenario && data.setupScenario.direction !== 'NEUTRAL') {
         const s = data.setupScenario;
         setup = {
           id: s.id,
           title: s.title,
-          direction: s.direction,
+          direction: data.setupScenario.direction,
           probabilityGrade: s.probabilityGrade === 'HIGH_CONFLUENCE' ? 'HIGH_PROBABILITY' : 'CONDITIONAL',
           entryZone: {
             topPrice: s.entryZone.topPct,
@@ -75,25 +76,24 @@ export async function analyzeChartScreenshot(
         symbolDetected: data.imageMetadata.instrument,
         timeframeDetected: data.imageMetadata.timeframe,
         visibleTrend: data.marketStructure.detectedTrend,
-        annotations,
+        annotations: analysisMode === 'FULL' ? annotations : annotations.filter(a =>
+          a.category === { STRUCTURE: 'Structure', FVG: 'Imbalance', ORDER_BLOCKS: 'Institutional', LIQUIDITY: 'Liquidity', SETUP: 'Setup' }[analysisMode]
+        ),
         setup,
         conflicts: [],
         summary: data.summary,
       };
     }
   } catch (err) {
-    console.warn('[VisionService] Backend analysis request failed, running isolated client parser:', err);
+    console.warn('[VisionService] Screenshot analysis unavailable:', err);
   }
 
-  // Fallback client-side independent parser (never reads live terminal state)
   return {
-    isQualitySufficient: true,
-    screenshotTimestamp: new Date().toUTCString().slice(17, 25) + ' UTC',
-    symbolDetected: 'Screenshot Chart',
-    timeframeDetected: 'Image Timeframe',
-    visibleTrend: 'BULLISH',
+    isQualitySufficient: false,
+    qualityMessage: 'Screenshot analysis is unavailable. No signal was generated.',
+    visibleTrend: 'UNCLEAR',
     annotations: [],
     conflicts: [],
-    summary: 'Screenshot processed.',
+    summary: 'Screenshot analysis is unavailable. No signal was generated.',
   };
 }

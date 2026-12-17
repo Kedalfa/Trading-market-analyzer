@@ -189,7 +189,9 @@ export async function fetchExnessQuote(instrumentId: string): Promise<ExnessQuot
       const ask = Number(data.ask);
       const price = Number(((bid + ask) / 2).toFixed(mapping.assetClass === 'forex' ? 5 : 2));
       const spread = Number((ask - bid).toFixed(mapping.assetClass === 'forex' ? 5 : 2));
-      const timestamp = data.time ? new Date(data.time).getTime() : Date.now();
+      const timestamp = Date.parse(data.time);
+      if (!Number.isFinite(timestamp) || timestamp <= 0 || timestamp > Date.now() + 5000 ||
+          !Number.isFinite(bid) || !Number.isFinite(ask) || bid <= 0 || ask < bid) return null;
 
       const quote: ExnessQuote = {
         symbol: exnessSymbol,
@@ -248,7 +250,7 @@ export async function fetchExnessCandles(
       const data: any = await res.json();
       if (Array.isArray(data) && data.length > 0) {
         const candles: ExnessCandle[] = data.map((c: any) => ({
-          timestamp: new Date(c.time).getTime(),
+          timestamp: Math.floor(new Date(c.time).getTime() / 1000),
           time: new Date(c.time).toISOString(),
           open: Number(c.open),
           high: Number(c.high),
@@ -257,6 +259,12 @@ export async function fetchExnessCandles(
           volume: Number(c.tickVolume || c.volume || 0),
         }));
 
+        candles.sort((a, b) => a.timestamp - b.timestamp);
+        if (candles.some((bar, i) =>
+          (i > 0 && bar.timestamp === candles[i - 1].timestamp) ||
+          ![bar.open, bar.close, bar.high, bar.low].every(price => Number.isFinite(price) && price > 0) ||
+          bar.low > Math.min(bar.open, bar.close) || bar.high < Math.max(bar.open, bar.close)
+        )) return null;
         candleCache.set(cacheKey, candles);
         return candles;
       }
